@@ -43,9 +43,7 @@ function sample_until_converged(
         n::Integer = 1000, max_n::Integer = 1_000_000, thinning::Integer = 1,
         multivariate::Bool = false,
     )
-    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
-    n >= 10 || throw(ArgumentError("n must be at least 10 for ESS and R̂, got $n"))
-    max_n >= n || throw(ArgumentError("max_n must be at least n"))
+    check_run_args(; nchains, n, max_n)
     thinning >= 1 || throw(ArgumentError("thinning must be positive, got $thinning"))
     rngs = [Xoshiro(rand(rng, UInt64)) for _ in 1:nchains]
     states = [start_state(method, model, rngs[j]) for j in 1:nchains]

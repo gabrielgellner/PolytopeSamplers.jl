@@ -49,7 +49,7 @@ cross_polytope(n) = Polytope(
         radii, pilots = PolytopeSamplers.ball_schedule(rng, w, r_in, ρ_last, 4)
         # The pilot chains of each body before the last ball, which body_ratio continues
         @test length(pilots) == length(radii) - 1
-        @test all(i -> all(c -> c.radius2 == radii[i]^2 && c.sweeps > 100, pilots[i]), eachindex(pilots))
+        @test all(i -> all(c -> c.tracker.radius2 == radii[i]^2 && c.sweeps > 100, pilots[i]), eachindex(pilots))
         # A sweep counts its coordinate moves that end inside the next ball
         c = pilots[end][1]
         @test PolytopeSamplers.sweep!(c, Inf) == 30

@@ -54,10 +54,7 @@ function volume(
         rng::AbstractRNG, w::Warmup; error::Real = 0.1, nchains::Integer = 4, n::Integer = 500,
         max_n::Integer = 1_000_000,
     )
-    error > 0 || throw(ArgumentError("error must be positive, got $error"))
-    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
-    n >= 10 || throw(ArgumentError("n must be at least 10 for R̂, got $n"))
-    max_n >= n || throw(ArgumentError("max_n must be at least n"))
+    check_run_args(; error, nchains, n, max_n)
     check_bounded(w, "volume")
     k = size(w.transform, 2)
     k == 0 && return (;
@@ -199,9 +196,9 @@ end
 # as volesti carries its walk's state from one phase to the next.
 function ball_schedule(rng, w, r_in, ρ_last, nchains)
     radii = [Inf]
-    pilots = Vector{BallChain}[]
+    pilots = Vector{CoordinateChain{BallTracker}}[]
     for _ in 1:1000
-        chains, d = pilot_distances(rng, w, last(radii), r_in, nchains)
+        chains, d = pilot_chains(rng, nchains, r -> BallChain(r, w, last(radii), r_in))
         push!(pilots, chains)
         if mean(<=(ρ_last), d) >= BALL_SHARE_LOW
             push!(radii, ρ_last)
@@ -214,12 +211,21 @@ function ball_schedule(rng, w, r_in, ρ_last, nchains)
     throw(ErrorException("volume: no ball schedule after 1000 phases"))
 end
 
-# `nchains` chains on `K ∩ B(ρ)` and the distances from the center of BALL_PILOT of their
-# points, after a burn-in of 100 sweeps
-function pilot_distances(rng, w, ρ, r_in, nchains)
+# The arguments shared by `volume`, `retained_fraction` and `sample_until_converged`
+function check_run_args(; error = nothing, nchains, n, max_n)
+    error === nothing || error > 0 || throw(ArgumentError("error must be positive, got $error"))
+    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
+    n >= 10 || throw(ArgumentError("n must be at least 10 for ESS and R̂, got $n"))
+    max_n >= n || throw(ArgumentError("max_n must be at least n"))
+    return
+end
+
+# `nchains` chains from `make(rng)`, each with its own generator seeded from `rng`, and the
+# values of `monitor` at BALL_PILOT of their points, after a burn-in of 100 sweeps
+function pilot_chains(rng, nchains, make)
     per_chain = cld(BALL_PILOT, nchains)
-    chains = [BallChain(Xoshiro(rand(rng, UInt64)), w, ρ, r_in) for _ in 1:nchains]
-    d = zeros(per_chain, nchains)
+    chains = [make(Xoshiro(rand(rng, UInt64))) for _ in 1:nchains]
+    v = zeros(per_chain, nchains)
     Threads.@threads for j in 1:nchains
         c = chains[j]
         for _ in 1:100
@@ -227,10 +233,10 @@ function pilot_distances(rng, w, ρ, r_in, nchains)
         end
         for i in 1:per_chain
             sweep!(c)
-            d[i, j] = sqrt(c.norm2)
+            v[i, j] = monitor(c)
         end
     end
-    return chains, vec(d)
+    return chains, vec(v)
 end
 
 # The share of the body of `chains` inside the next body, given by `next` (`ρ_next²` for
@@ -273,25 +279,69 @@ function body_ratio(chains, next; target, n, max_n)
     return
 end
 
-# A coordinate hit-and-run chain on `K ∩ B(ρ)` in the coordinates `z` of a warmup, started at
-# a uniform point of the ball of radius `r_in` inside `K`. Each sweep moves every coordinate
-# in turn; along coordinate `j` the ball allows `|z|² + 2 t zⱼ + t² ≤ ρ²`.
-mutable struct BallChain
+# A coordinate hit-and-run chain in the coordinates `z` of a warmup, started at a uniform point
+# of a ball inside the polytope. Each sweep moves every coordinate in turn; the `tracker`
+# restricts each chord and keeps the statistic that tells whether the point lies in the next
+# body: `|z|²` for `volume`'s balls (`BallTracker`) or `a ⋅ x` for `retained_fraction`'s
+# halfspaces (`CutTracker`).
+mutable struct CoordinateChain{T}
     const rng::Xoshiro
     const warmup::Warmup
     const z::Vector{Float64}
     const slack::Vector{Float64} # h - G z
-    const radius2::Float64 # ρ², Inf for the polytope itself
-    norm2::Float64 # |z|²
+    const tracker::T
     sweeps::Int
 end
 
-monitor(c::BallChain) = sqrt(c.norm2)
-
-function BallChain(rng, w::Warmup, ρ, r_in)
+function CoordinateChain(rng, w::Warmup, r_in, make_tracker)
     z = ball_point!(rng, zeros(size(w.G, 2)), r_in)
-    return BallChain(rng, w, z, w.h .- w.G * z, ρ^2, sum(abs2, z), 0)
+    return CoordinateChain(rng, w, z, w.h .- w.G * z, make_tracker(z), 0)
 end
+
+monitor(c::CoordinateChain) = monitor(c.tracker)
+
+# One sweep over the coordinates; returns the number of moves that end inside the next body,
+# given by `next` (see `inside`)
+function sweep!(c::CoordinateChain, next = -Inf)
+    w = c.warmup
+    z = c.z
+    tr = c.tracker
+    refresh = c.sweeps % SLACK_REFRESH == 0
+    if refresh
+        mul!(c.slack, w.G, z)
+        c.slack .= w.h .- c.slack
+    end
+    start_sweep!(tr, z, refresh)
+    c.sweeps += 1
+    inside_count = 0
+    for j in eachindex(z)
+        g = view(w.G, :, j)
+        t = uniform(c.rng, restrict(tr, chord(c.slack, g)..., z, j)...)
+        moved!(tr, z, j, t)
+        z[j] += t
+        for i in eachindex(c.slack)
+            c.slack[i] -= t * g[i]
+        end
+        inside_count += inside(tr, next)
+    end
+    return inside_count
+end
+
+# `K ∩ B(ρ)`: along coordinate `j` the ball allows `|z|² + 2 t zⱼ + t² ≤ ρ²`; a move is inside
+# the next ball when `|z|² ≤ next`, the square of its radius
+mutable struct BallTracker
+    const radius2::Float64 # ρ², Inf for the polytope itself
+    norm2::Float64 # |z|²
+end
+
+# A chain on `K ∩ B(ρ)` started in the ball of radius `r_in` inside `K`
+BallChain(rng, w::Warmup, ρ, r_in) = CoordinateChain(rng, w, r_in, z -> BallTracker(ρ^2, sum(abs2, z)))
+
+monitor(tr::BallTracker) = sqrt(tr.norm2)
+start_sweep!(tr::BallTracker, z, refresh) = (tr.norm2 = sum(abs2, z); tr)
+restrict(tr::BallTracker, tmin, tmax, z, j) = ball_chord(tmin, tmax, z[j], tr.norm2, tr.radius2)
+moved!(tr::BallTracker, z, j, t) = (tr.norm2 += t * (2 * z[j] + t); tr)
+inside(tr::BallTracker, next) = tr.norm2 <= next
 
 # The polytope's chord `[tmin, tmax]` along coordinate `j` cut by the ball `|z|² ≤ ρ²`. The
 # interval keeps `t = 0`: rounding can put `|z|²` above `ρ²`, where the ball's chord shrinks
@@ -302,26 +352,23 @@ function ball_chord(tmin, tmax, zj, norm2, radius2)
     return min(max(tmin, -zj - s), 0.0), max(min(tmax, -zj + s), 0.0)
 end
 
-function sweep!(c::BallChain, inner2 = -Inf)
-    w = c.warmup
-    z = c.z
-    if c.sweeps % SLACK_REFRESH == 0
-        mul!(c.slack, w.G, z)
-        c.slack .= w.h .- c.slack
-    end
-    c.sweeps += 1
-    c.norm2 = sum(abs2, z)
-    inside = 0
-    for j in eachindex(z)
-        g = view(w.G, :, j)
-        tmin, tmax = ball_chord(chord(c.slack, g)..., z[j], c.norm2, c.radius2)
-        t = uniform(c.rng, tmin, tmax)
-        c.norm2 += t * (2 * z[j] + t)
-        z[j] += t
-        for i in eachindex(c.slack)
-            c.slack[i] -= t * g[i]
-        end
-        inside += c.norm2 <= inner2
-    end
-    return inside
+# The linear form `a ⋅ x = a ⋅ center + g ⋅ z`, with `g = transformᵀ a`, refreshed with the
+# slacks; a move is inside the next body when `a ⋅ x ≤ next`
+mutable struct CutTracker
+    const g::Vector{Float64}
+    const offset::Float64 # a ⋅ center
+    gz::Float64 # g ⋅ z
 end
+
+# A chain on the polytope of `w` that tracks `a ⋅ x`, started in the ball of radius
+# `minimum(h)` around the center
+function CutChain(rng, w::Warmup, a)
+    g = w.transform' * a
+    return CoordinateChain(rng, w, minimum(w.h), z -> CutTracker(g, dot(a, w.center), dot(g, z)))
+end
+
+monitor(tr::CutTracker) = tr.offset + tr.gz
+start_sweep!(tr::CutTracker, z, refresh) = (refresh && (tr.gz = dot(tr.g, z)); tr)
+restrict(::CutTracker, tmin, tmax, z, j) = (tmin, tmax)
+moved!(tr::CutTracker, z, j, t) = (tr.gz += t * tr.g[j]; tr)
+inside(tr::CutTracker, next) = tr.gz <= next - tr.offset

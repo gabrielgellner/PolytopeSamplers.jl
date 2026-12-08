@@ -92,10 +92,7 @@ function retained_fraction(
         n::Integer = 500, max_n::Integer = 1_000_000, atol::Real = 1.0e-8,
         optimizer = HiGHS.Optimizer, kwargs...,
     )
-    error > 0 || throw(ArgumentError("error must be positive, got $error"))
-    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
-    n >= 10 || throw(ArgumentError("n must be at least 10 for R̂, got $n"))
-    max_n >= n || throw(ArgumentError("max_n must be at least n"))
+    check_run_args(; error, nchains, n, max_n)
     cuts = map(s -> step_rows(s, nvars(P)), steps)
     # Throws when P is empty or unbounded; every later body is a subset of P
     build(K) = warmup(rng, K; atol, optimizer, kwargs...)
@@ -216,43 +213,9 @@ add_rows(K, A, b, C = zeros(0, nvars(K)), d = zeros(0)) =
 # step's status and, for `:partial`, a tuple (ratio, standard error, converged) per phase
 # (none for the other statuses)
 function step_fraction(rng, K, w, A, b, C, d, build; error, nchains, n, max_n, atol, optimizer)
-    isempty(add_rows(K, A, b, C, d); optimizer) && return :empty, Tuple{Float64, Float64, Bool}[]
-    model = ExtentModel(K, optimizer)
-    # An equality that varies over K leaves a slice of lower dimension
-    for i in axes(C, 1)
-        lo, hi = extent(model, view(C, i, :))
-        (lo < d[i] - atol || hi > d[i] + atol) && return :lower_dimensional, Tuple{Float64, Float64, Bool}[]
-    end
-    # Each inequality on the body left by the cutting rows before it: redundant, cutting, or
-    # leaving only a face. A cutting row lowers from its maximum `hi` over that body to `β`.
-    cuts = Tuple{Vector{Float64}, Float64, Float64}[]
-    for i in axes(A, 1)
-        a = A[i, :]
-        lo, hi = extent(model, a)
-        hi <= b[i] + atol && continue
-        lo >= b[i] - atol && return :lower_dimensional, Tuple{Float64, Float64, Bool}[]
-        push!(cuts, (a, b[i], hi))
-        cut!(model, a, b[i])
-    end
-    isempty(cuts) && return :redundant, Tuple{Float64, Float64, Bool}[]
-    # The pilot chains of every phase come first, so that the error splits over all of them.
-    # A phase on `body ∩ {a ⋅ x ≤ t}` sets the next threshold from its chains' values of a ⋅ x
-    schedule = Tuple{Vector{CutChain}, Float64}[]
-    body = K
-    for (a, β, hi) in cuts
-        t = hi
-        for _ in 1:1000
-            wt = t == hi && w !== nothing ? w : build(t == hi ? body : add_rows(body, a', t))
-            w = nothing
-            chains, s = cut_pilot(rng, wt, a, nchains)
-            next = mean(<=(β), s) >= CUT_SHARE_LOW ? β : max(quantile(s, CUT_SHARE), β)
-            push!(schedule, (chains, next))
-            t = next
-            t == β && break
-        end
-        t == β || throw(ErrorException("retained_fraction: no schedule of thresholds after 1000 phases"))
-        body = add_rows(body, a', β)
-    end
+    status, cuts = classify_rows(K, A, b, C, d; atol, optimizer)
+    status == :partial || return status, Tuple{Float64, Float64, Bool}[]
+    schedule = cut_schedule(rng, K, w, cuts, build, nchains)
     target = error / sqrt(length(schedule))
     ratios = map(schedule) do (chains, next)
         r, se, ok = body_ratio(chains, next; target, n, max_n)
@@ -262,74 +225,55 @@ function step_fraction(rng, K, w, A, b, C, d, build; error, nchains, n, max_n, a
     return :partial, ratios
 end
 
+# The status of a step on `K` from linear programs, and for `:partial` its cutting rows
+# `(a, β, hi)`: each inequality `a ⋅ x ≤ β` that cuts the body left by the cutting rows before
+# it, with `hi` the maximum of `a ⋅ x` over that body. A row that holds on all of the body is
+# left out; one that reaches it only within `atol` of its boundary leaves a lower-dimensional
+# step, as does an equality that varies over `K`.
+function classify_rows(K, A, b, C, d; atol, optimizer)
+    cuts = Tuple{Vector{Float64}, Float64, Float64}[]
+    isempty(add_rows(K, A, b, C, d); optimizer) && return :empty, cuts
+    model = ExtentModel(K, optimizer)
+    for i in axes(C, 1)
+        lo, hi = extent(model, view(C, i, :))
+        (lo < d[i] - atol || hi > d[i] + atol) && return :lower_dimensional, cuts
+    end
+    for i in axes(A, 1)
+        a = A[i, :]
+        lo, hi = extent(model, a)
+        hi <= b[i] + atol && continue
+        lo >= b[i] - atol && return :lower_dimensional, cuts
+        push!(cuts, (a, b[i], hi))
+        cut!(model, a, b[i])
+    end
+    return isempty(cuts) ? :redundant : :partial, cuts
+end
+
+# The phases of the cutting rows, as the pilot chains of each body and the threshold of the
+# next. Each row lowers from `hi` to `β`; a phase on `body ∩ {a ⋅ x ≤ t}` sets the next
+# threshold from its chains' values of `a ⋅ x`. All phases come before any ratio, so that
+# the error splits over all of them. The warmup `w` of `K`, when given, serves the first.
+function cut_schedule(rng, K, w, cuts, build, nchains)
+    schedule = Tuple{Vector{CoordinateChain{CutTracker}}, Float64}[]
+    body = K
+    for (a, β, hi) in cuts
+        t = hi
+        for _ in 1:1000
+            wt = t == hi && w !== nothing ? w : build(t == hi ? body : add_rows(body, a', t))
+            w = nothing
+            chains, s = pilot_chains(rng, nchains, r -> CutChain(r, wt, a))
+            next = mean(<=(β), s) >= CUT_SHARE_LOW ? β : max(quantile(s, CUT_SHARE), β)
+            push!(schedule, (chains, next))
+            t = next
+            t == β && break
+        end
+        t == β || throw(ErrorException("retained_fraction: no schedule of thresholds after 1000 phases"))
+        body = add_rows(body, a', β)
+    end
+    return schedule
+end
+
 # Each body keeps about CUT_SHARE of the last; the last phase reaches the constraint once
 # CUT_SHARE_LOW of the pilot points satisfy it, as the last ball of `volume`
 const CUT_SHARE = 0.25
 const CUT_SHARE_LOW = 0.1
-
-# `nchains` chains on the polytope of `w` and the values of `a ⋅ x` at BALL_PILOT of their
-# points, after a burn-in of 100 sweeps
-function cut_pilot(rng, w, a, nchains)
-    per_chain = cld(BALL_PILOT, nchains)
-    chains = [CutChain(Xoshiro(rand(rng, UInt64)), w, a) for _ in 1:nchains]
-    s = zeros(per_chain, nchains)
-    Threads.@threads for j in 1:nchains
-        c = chains[j]
-        for _ in 1:100
-            sweep!(c)
-        end
-        for i in 1:per_chain
-            sweep!(c)
-            s[i, j] = monitor(c)
-        end
-    end
-    return chains, vec(s)
-end
-
-# A coordinate hit-and-run chain in the coordinates `z` of a warmup that tracks the linear
-# form `a ⋅ x = a ⋅ center + g ⋅ z`, with `g = transformᵀ a`, started at a uniform point of
-# the ball of radius `minimum(h)` inside the polytope
-mutable struct CutChain
-    const rng::Xoshiro
-    const warmup::Warmup
-    const z::Vector{Float64}
-    const slack::Vector{Float64} # h - G z
-    const g::Vector{Float64}
-    const offset::Float64 # a ⋅ center
-    gz::Float64 # g ⋅ z
-    sweeps::Int
-end
-
-function CutChain(rng, w::Warmup, a)
-    check_bounded(w, "retained_fraction")
-    z = ball_point!(rng, zeros(size(w.G, 2)), minimum(w.h))
-    g = w.transform' * a
-    return CutChain(rng, w, z, w.h .- w.G * z, g, dot(a, w.center), dot(g, z), 0)
-end
-
-monitor(c::CutChain) = c.offset + c.gz
-
-# One sweep over the coordinates; returns the number of moves that end with `a ⋅ x ≤ next`
-function sweep!(c::CutChain, next = -Inf)
-    w = c.warmup
-    z = c.z
-    if c.sweeps % SLACK_REFRESH == 0
-        mul!(c.slack, w.G, z)
-        c.slack .= w.h .- c.slack
-        c.gz = dot(c.g, z)
-    end
-    c.sweeps += 1
-    bound = next - c.offset
-    inside = 0
-    for j in eachindex(z)
-        g = view(w.G, :, j)
-        t = uniform(c.rng, chord(c.slack, g)...)
-        z[j] += t
-        c.gz += t * c.g[j]
-        for i in eachindex(c.slack)
-            c.slack[i] -= t * g[i]
-        end
-        inside += c.gz <= bound
-    end
-    return inside
-end
