@@ -32,6 +32,9 @@ struct Polytope <: AbstractModel
     b::Vector{Float64}
     C::Matrix{Float64}
     d::Vector{Float64}
+    # The norms of the rows of `A` and `C`, which every constraint check divides by
+    anorms::Vector{Float64}
+    cnorms::Vector{Float64}
 
     function Polytope(lower, upper, A, b, C, d)
         n = length(lower)
@@ -53,7 +56,7 @@ struct Polytope <: AbstractModel
             throw(DimensionMismatch("A must be $(length(b))×$n to match b and the bounds, got $(size(A))"))
         size(C) == (length(d), n) ||
             throw(DimensionMismatch("C must be $(length(d))×$n to match d and the bounds, got $(size(C))"))
-        return new(lower, upper, A, b, C, d)
+        return new(lower, upper, A, b, C, d, row_norms(A), row_norms(C))
     end
 end
 
@@ -83,19 +86,21 @@ tolerance.
 function isfeasible(P::Polytope, x::AbstractVector{<:Real}; atol::Real = 1.0e-8)
     length(x) == nvars(P) || throw(DimensionMismatch("x has length $(length(x)), P has $(nvars(P)) variables"))
     all(P.lower .- atol .<= x .<= P.upper .+ atol) || return false
-    A, b = unit_rows(P.A, P.b)
+    A, b = unit_rows(P.A, P.b, P.anorms)
     all(A * x .<= b .+ atol) || return false
-    C, d = unit_rows(P.C, P.d)
+    C, d = unit_rows(P.C, P.d, P.cnorms)
     return all(abs.(C * x .- d) .<= atol)
 end
 
-# The rows of `M` and the entries of `v` divided by the norms of the rows, so that residuals
-# and solver tolerances are distances in units of `x`; zero rows are kept
-function unit_rows(M, v)
-    r = [norm(view(M, i, :)) for i in axes(M, 1)]
-    r[r .== 0] .= 1
+# The rows of `M` and the entries of `v` divided by the norms `r` of the rows, so that
+# residuals and solver tolerances are distances in units of `x`; zero rows are kept
+function unit_rows(M, v, r = row_norms(M))
+    r = replace(r, 0.0 => 1.0)
     return M ./ r, v ./ r
 end
+
+# The Euclidean norm of each row of `M`, summed down the columns as `M` is stored
+row_norms(M) = sqrt.(vec(sum(abs2, M; dims = 2)))
 
 Base.in(x::AbstractVector{<:Real}, P::Polytope) = isfeasible(P, x)
 
@@ -106,15 +111,21 @@ function constraint_violation(P::Polytope, x)
     for i in eachindex(x)
         v = max(v, P.lower[i] - x[i], x[i] - P.upper[i])
     end
-    for i in eachindex(P.b)
-        a = view(P.A, i, :)
-        r = norm(a)
-        v = max(v, r > 0 ? (dot(a, x) - P.b[i]) / r : -P.b[i])
+    # One matrix-vector product per block; reading rows of the column-major `A` took 17.6 ms
+    # at 1500 × 3160, against 1.1 ms for the product
+    if !isempty(P.b)
+        y = P.A * x
+        for i in eachindex(y)
+            r = P.anorms[i]
+            v = max(v, r > 0 ? (y[i] - P.b[i]) / r : -P.b[i])
+        end
     end
-    for i in eachindex(P.d)
-        c = view(P.C, i, :)
-        r = norm(c)
-        v = max(v, r > 0 ? abs(dot(c, x) - P.d[i]) / r : abs(P.d[i]))
+    if !isempty(P.d)
+        y = P.C * x
+        for i in eachindex(y)
+            r = P.cnorms[i]
+            v = max(v, r > 0 ? abs(y[i] - P.d[i]) / r : abs(P.d[i]))
+        end
     end
     return v
 end
@@ -169,8 +180,8 @@ end
 function lp_model(P::Polytope, optimizer)
     model = lp(optimizer)
     n = nvars(P)
-    A, b = unit_rows(P.A, P.b)
-    C, d = unit_rows(P.C, P.d)
+    A, b = unit_rows(P.A, P.b, P.anorms)
+    C, d = unit_rows(P.C, P.d, P.cnorms)
     x = @variable(model, [1:n])
     for i in 1:n
         isfinite(P.lower[i]) && set_lower_bound(x[i], P.lower[i])

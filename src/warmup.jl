@@ -502,7 +502,7 @@ end
 # one after another as on one thread. The kept constraints imply every removed one, so they
 # define the same polytope.
 function remove_redundant(P::Polytope, optimizer; chunks::Integer = Threads.nthreads())
-    A, b = unit_rows(P.A, P.b)
+    A, b = unit_rows(P.A, P.b, P.anorms)
     candidates = Tuple{Symbol, Int}[]
     for i in eachindex(P.upper)
         P.lower[i] == P.upper[i] && continue
@@ -666,7 +666,7 @@ function chebyshev_slice(P::Polytope, optimizer, atol, ratol = atol)
     n = nvars(P)
     fixed = findall(P.lower .== P.upper)
     E = Matrix{Float64}(I, n, n)
-    C, d = unit_rows(P.C, P.d)
+    C, d = unit_rows(P.C, P.d, P.cnorms)
     Ceq, deq = independent_rows([C; E[fixed, :]], [d; P.lower[fixed]]; atol)
     x0 = isempty(deq) ? zeros(n) : pinv(Ceq) * deq
     T = isempty(deq) ? E : nullspace(Ceq)
@@ -786,7 +786,7 @@ end
 # and slacks are in units of `x = x̄ ./ c` (see `extreme_slice`).
 function active_equalities(P::Polytope, points, center, atol, c = ones(nvars(P)))
     n = nvars(P)
-    C, d = unit_rows(P.C, P.d)
+    C, d = unit_rows(P.C, P.d, P.cnorms)
     rows = [C]
     rhs = [d]
     width = 0.0
@@ -801,7 +801,7 @@ function active_equalities(P::Polytope, points, center, atol, c = ones(nvars(P))
         end
     end
     # slacks in units of x, so that atol is a distance whatever the scale of the row
-    A, b = unit_rows(P.A, P.b)
+    A, b = unit_rows(P.A, P.b, P.anorms)
     slack = b .- A * points
     for i in eachindex(b)
         largest = maximum(view(slack, i, :))
@@ -854,7 +854,7 @@ end
 # `x = x̄ ./ c` (see `extreme_slice`). A program that fails raises an error: without its
 # point the inequality would pass for an equality.
 function slack_points(s::LPState, P::Polytope, optimizer, points, atol, c = ones(nvars(P)))
-    A, b = unit_rows(P.A, P.b)
+    A, b = unit_rows(P.A, P.b, P.anorms)
     found = Vector{Float64}[]
     for i in eachindex(b)
         f = norm(c .* view(A, i, :))
