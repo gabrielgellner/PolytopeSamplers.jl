@@ -235,12 +235,21 @@ end
         end
     end
 
-    @testset "density steps are allocation free ($m)" for m in density_methods
+    @testset "density steps are type stable and allocation free ($m)" for m in density_methods
         # A function target with an in-place gradient, and a Gaussian given as a target, go
-        # through the chain's buffers (#52); before, CRHMC allocated 96 to 576 bytes a step
+        # through the chain's buffers (#52); before, CRHMC allocated 96 to 576 bytes a step.
+        # The static check also covers the quadratic kernels, whose broadcasts AllocCheck
+        # flagged although they allocated nothing at run time (#133). The gradient is a loop,
+        # as a broadcast `g .= .-x` in the test's own function would be flagged the same way.
         w = warmup(Xoshiro(1), Polytope(zeros(5), ones(5); A = ones(1, 5), b = [3.0]))
         ℓ(x) = -sum(abs2, x) / 2
-        targets = (Target(w, ℓ; gradient = (g, x) -> (g .= .-x)), GaussianTarget(w, fill(0.5, 5), Matrix(0.1I(5)); whiten = false))
+        function ∇ℓ!(g, x)
+            for i in eachindex(g, x)
+                g[i] = -x[i]
+            end
+            return g
+        end
+        targets = (Target(w, ℓ; gradient = ∇ℓ!), GaussianTarget(w, fill(0.5, 5), Matrix(0.1I(5)); whiten = false))
         for t in targets
             c = PolytopeSamplers.start_state(m, t, Xoshiro(1))
             rng = Xoshiro(2)
@@ -248,6 +257,8 @@ end
                 PolytopeSamplers.step!(rng, c)
             end
             @test (@allocated PolytopeSamplers.step!(rng, c)) == 0
+            @test_opt PolytopeSamplers.step!(rng, c)
+            @test isempty(check_allocs(PolytopeSamplers.step!, (typeof(rng), typeof(c))))
         end
     end
 
