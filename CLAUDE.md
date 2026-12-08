@@ -114,8 +114,9 @@ Test sampling against exact moments of the uniform distribution (unit square, si
 a large rejection sample (the pentagon of the original test), under several seeds, with
 tolerances of about five standard errors. Prefer the Monte Carlo standard errors from
 `diagnostics` over fixed tolerances: they test the error bars users report too. Every new
-sampler joins the `methods` tuples in `test/sampler.jl`, `test/correctness.jl` and
-`test/stress.jl`.
+sampler joins `ALL_METHODS` in `test/helpers.jl`, which `test/sampler.jl`,
+`test/correctness.jl` and `test/stress.jl` run. Each test file runs in a module of its
+own with the helpers of `test/helpers.jl`.
 
 `test/stress.jl` (`just stress`, about 10 minutes, not part of `just ci`) checks that R̂
 flags chains started near corners, that runs lengthened until R̂ < 1.01 give correct moments
