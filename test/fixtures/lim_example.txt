@@ -1,0 +1,68 @@
+! A small synthetic food web in the LIM input format, for test/lim.jl.
+! test/fixtures/make_lim.R builds its matrices with LIM::Setup.
+
+################################ STOCKS
+Phy   ! phytoplankton
+Zoo   ! zooplankton
+Bac   ! bacteria
+Det   ! detritus
+Fish
+################################ END STOCKS
+
+## EXTERNALS
+CO2
+Imp   ! import of detritus
+Exp
+## END EXTERNALS
+
+## FLOWS
+GPP:      CO2 -> Phy
+PhyResp:  Phy -> CO2
+PhyToZoo: Phy -> Zoo
+PhyToDet: Phy -> Det
+ZooResp:  Zoo -> CO2
+ZooToDet: Zoo -> Det
+Zoo -> Fish
+DetImp:   Imp -> Det
+DetToBac: Det -> Bac
+BacResp:  Bac -> CO2
+BacToZoo: Bac -> Zoo
+FishResp: Fish -> CO2
+FishToDet: Fish -> Det
+FishExp:  Fish -> Exp
+DetExp:   Det -> Exp
+## END FLOWS
+
+## PARAMETERS
+Import  = 2.5
+GPPmax  = 100
+GPPmin  = 0.25 * GPPmax
+AE      = .6
+GEmin   = 0.1
+GE      = 1 - 0.4 - GEmin * 2
+## END PARAMETERS
+
+## VARIABLES
+ZooIn   = PhyToZoo + BacToZoo
+ZooProd = ZooIn * AE - ZooResp
+FishIn  = Zoo->Fish
+NPP     = GPP - PhyResp
+## END VARIABLES
+
+## EQUALITIES
+DetImp = Import
+## END EQUALITIES
+
+## INEQUALITIES
+GPP > GPPmin
+gpp < GPPmax                       ! names are case-insensitive
+PhyResp = [0.05, 0.3] * GPP
+ZooResp = [GEmin, 0.4] * ZooIn     ! a range with a parameter end
+FishResp = 0.5 * FishIn            ! an equality among the inequalities
+ZooProd >= 0
+FishExp <= GE * FishIn
+DetExp > -Import + 3               ! unary minus
+ZooToDet <= 0.5 * ZooIn - 0.5 * ZooResp
+FishToDet = [0.1, 0.2] * FishIn + DetExp
+NPP > 2.
+## END INEQUALITIES

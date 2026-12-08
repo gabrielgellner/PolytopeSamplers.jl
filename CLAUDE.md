@@ -10,6 +10,11 @@ use is sampling the interaction strengths of food webs consistent with an equili
 
 - `src/polytope.jl`: `Polytope` (`lower .<= x .<= upper`, `A * x .<= b`, `C * x .== d`),
   `isfeasible`, `isempty`, and the JuMP model of a polytope.
+- `src/lim.jl`: the `LIM` submodule, which reads linear inverse models in the text format
+  of the R package LIM into `LIM.Model` (limSolve's `E x = F`, `G x ≥ H`, rows in
+  `LIM::Setup`'s order) for `Polytope(m)`. It follows LIM 1.4.7.2's reading rules, found by
+  running `Setup` on test files; `test/fixtures/make_lim.R` regenerates the fixture that
+  `test/lim.jl` compares with. Input that LIM rejects or misreads throws `LIM.FormatError`.
 - `src/warmup.jl`: `warmup`, which rescales the variables by geometric-mean scaling
   (`scaled_polytope` and `gmscale` in `polytope.jl`, from PolytopeSamplerMatlab) and works in
   the scaled variables, converting widths to the original units before comparing them with
