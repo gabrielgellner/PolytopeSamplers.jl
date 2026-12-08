@@ -14,11 +14,6 @@ const density_methods = (
     VaidyaWalk(), CRHMC(),
 )
 
-# Means within five and standard deviations within six Monte Carlo standard errors
-function moments_match(d, μ, σ)
-    return all(@. abs(d.mean - μ) < 5 * d.mcse_mean) && all(@. abs(d.std - σ) < 6 * d.mcse_std)
-end
-
 # A log density implementing LogDensityProblems directly: an isotropic Gaussian
 struct Gaussian
     μ::Vector{Float64}

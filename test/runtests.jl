@@ -6,6 +6,16 @@ using AbstractMCMC: AbstractMCMC
 
 AbstractMCMC.setprogress!(false)
 
+# Each test file runs in a module of its own, with the shared helpers, so that the names it
+# defines at top level do not leak into the files after it
+function include_test(file)
+    # a `module` expression, unlike `Module()`, defines `include` and `eval` in the module
+    m = Core.eval(Main, Expr(:module, true, Symbol(first(splitext(file)), "_tests"), Expr(:block)))
+    Base.include(m, joinpath(@__DIR__, "helpers.jl"))
+    Base.include(m, joinpath(@__DIR__, file))
+    return m
+end
+
 @testset "PolytopeSamplers.jl" begin
     @testset "Aqua" begin
         Aqua.test_all(PolytopeSamplers)
@@ -22,15 +32,10 @@ AbstractMCMC.setprogress!(false)
             all_qualified_accesses_are_public = (; ignore = (:Optimizer, :step, :bundle_samples, :getparams, :getstats)),
         )
     end
-    include("polytope.jl")
-    include("lim.jl")
-    include("warmup.jl")
-    include("sampler.jl")
-    include("diagnostics.jl")
-    include("correctness.jl")
-    include("adaptive.jl")
-    include("crhmc.jl")
-    include("density.jl")
-    include("volume.jl")
-    include("overlap.jl")
+    @testset "$file" for file in (
+            "polytope.jl", "lim.jl", "warmup.jl", "sampler.jl", "diagnostics.jl", "correctness.jl",
+            "adaptive.jl", "crhmc.jl", "density.jl", "volume.jl", "overlap.jl",
+        )
+        include_test(file)
+    end
 end

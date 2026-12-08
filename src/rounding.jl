@@ -222,7 +222,7 @@ function nearest_spd(M)
         k += 1
         S = Symmetric(S + (-λ * k^2 + eps(minimum(diag(S)))) * I)
     end
-    return S
+    return
 end
 
 # Scale each row of `G z ≤ h` to unit norm
@@ -263,6 +263,8 @@ function round_polytope!(
         center, T, G, h; optimizer, maxiter::Integer = 20, max_ratio::Real = 6,
         ellipsoid::Symbol = :max_volume,
     )
+    ellipsoid in (:max_volume, :barrier) ||
+        throw(ArgumentError("ellipsoid must be :max_volume or :barrier, got :$ellipsoid"))
     k = size(G, 2)
     k == 0 && return center, T, G, h
     ratio = Inf # squared axis ratio of the last ellipsoid mapped to the ball

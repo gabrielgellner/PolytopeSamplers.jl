@@ -18,7 +18,10 @@ A polytope in the coordinates that samplers move in, built by [`warmup`](@ref). 
 direction in which the polytope has width and the rows of `G` have unit norm.
 
 - `polytope`: the [`Polytope`](@ref) sampled.
-- `points`: the distinct extreme points of each coordinate, one per column.
+- `points`: when the warmup solved the `2n` coordinate programs (`extremes = true`, or a
+  polytope too thin for the inscribed ball), the distinct extreme points of each coordinate,
+  one per column, with the points that measured the slack of nearly tight inequalities and
+  the width of thin directions; otherwise empty.
 - `center`: the point `z = 0`, the center of the last inscribed ellipsoid when rounded,
   otherwise the center of the largest inscribed ball, or the mean of `points` with
   `extremes = true`.
@@ -592,8 +595,8 @@ function prune_run(P::Polytope, A, b, optimizer, run, removed)
             set_upper_bound(x[i], rhs + raise(rhs))
             implied(model, x, f, rhs, P) ? (delete_upper_bound(x[i]); push!(found, c)) : set_upper_bound(x[i], rhs)
         elseif kind === :lower
-            set_lower_bound(x[i], P.lower[i] - raise(rhs))
-            implied(model, x, f, rhs, P) ? (delete_lower_bound(x[i]); push!(found, c)) : set_lower_bound(x[i], P.lower[i])
+            set_lower_bound(x[i], -rhs - raise(rhs))
+            implied(model, x, f, rhs, P) ? (delete_lower_bound(x[i]); push!(found, c)) : set_lower_bound(x[i], -rhs)
         else
             set_normalized_rhs(rows[i], rhs + raise(rhs))
             implied(model, x, f, rhs, P) ? (delete(model, rows[i]); push!(found, c)) : set_normalized_rhs(rows[i], rhs)

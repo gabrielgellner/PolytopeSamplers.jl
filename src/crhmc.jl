@@ -164,6 +164,7 @@ function check_state(c::CRHMCState)
 end
 
 chain_state(method::CRHMC, w::Warmup) = crhmc_state(method, w, nothing)
+state_density(c::CRHMCState) = c.density
 
 AbstractMCMC.getparams(c::CRHMCState) = copy(c.x)
 function AbstractMCMC.getstats(c::CRHMCState{Nothing})
@@ -272,8 +273,9 @@ end
 # half step of the potential. As in the reference, the metric is factored at the start of
 # the step and each iteration refines `w ≈ g(zmid)⁻¹ pmid` by one solve with that factor,
 # `w ← w + g(z)⁻¹ (pmid - g(zmid) w)`, so an iteration costs O(mk + k²) instead of a
-# factorization; every `CRHMC_REFACTOR` iterations the factor is renewed at the midpoint. Returns the number of iterations, or 0 when the iteration fails to
-# converge or leaves the polytope.
+# factorization; every `CRHMC_REFACTOR` iterations the factor is renewed at the midpoint.
+# Returns the number of iterations, or 0 when the iteration fails to converge or leaves the
+# polytope.
 #
 # The reference tests only the final point and iterates through midpoints outside the
 # polytope, where the barrier's formulas still hold. Doing so here moved the failures of the
@@ -447,6 +449,7 @@ function adapt_step_size!(c::CRHMCState, prob, iterations)
         c.h = max(c.h / CRHMC_SHRINK, CRHMC_MIN_STEP)
         c.momentum = 1 - min(0.999, c.h / method.effective_step_size)
     end
+    # A second increment, as in DynamicStepSize.m, so that a shrink leaves the count at 1
     c.iter_since_shrink += 1
     return
 end
