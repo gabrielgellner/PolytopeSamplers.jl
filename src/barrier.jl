@@ -68,6 +68,7 @@ mutable struct BarrierState{M <: BarrierWalk, D}
     const work::Vector{Float64}
     const B::Matrix{Float64} # S⁻¹ G, rows scaled for the Vaidya weights
     const K::Matrix{Float64} # Bᵀ B, for leverage scores
+    const σ::Vector{Float64} # leverage scores
     const X::Matrix{Float64} # U⁻ᵀ Bᵀ, for leverage scores
     U::Matrix{Float64} # upper Cholesky factor of H at z
     Uprop::Matrix{Float64} # the same at the proposal
@@ -96,44 +97,90 @@ function barrier_state(method::BarrierWalk, w::Warmup, density)
     D = method isa DikinWalk ? method.r^2 / k : method.r^2 / sqrt(k * m)
     return BarrierState(
         method, w, density, 0.0, zeros(k), copy(w.center), zeros(k), copy(w.h), zeros(m), zeros(k), zeros(k),
-        zeros(m, k), zeros(k, k), zeros(k, m), zeros(k, k), zeros(k, k), 0.0, sqrt(D), false,
+        zeros(m, k), zeros(k, k), zeros(m), zeros(k, m), zeros(k, k), zeros(k, k), 0.0, sqrt(D), false,
         0, 0, false,
     )
 end
 
-# Factor the barrier Hessian at slacks `s` into the upper triangle of `U`; return half its
-# log-determinant, or -Inf if the factorization fails
-function factor_hessian!(U, c::BarrierState, s)
-    G = c.warmup.G
-    B = c.B
-    m, k = size(B)
+# The linear algebra of the log barrier `-Σ log sᵢ` at slacks `s = h - G z`, shared by the
+# barrier walks and CRHMC: its Hessian `Gᵀ S⁻² G = BᵀB` for `B = S⁻¹ G`, the Cholesky factor
+# of that Gram matrix, and the leverage scores of the rows of `B`.
+
+# Slacks `h - G z` into `s`; whether all are positive
+function slacks!(s, G, h, z)
+    mul!(s, G, z)
+    ok = true
+    for i in eachindex(s)
+        s[i] = h[i] - s[i]
+        ok &= s[i] > 0
+    end
+    return ok
+end
+
+# The slacks of `z` in `s`, after moving `z` toward the center when one is not positive
+function start_inside!(z, s, G, h)
+    slacks!(s, G, h, z) && return s
+    move_inside!(z, s, h) && slacks!(s, G, h, z)
+    return s
+end
+
+# `B = S⁻¹ G`, each row of `G` divided by its slack
+function scaled_rows!(B, G, s)
+    m, k = size(G)
     for j in 1:k, i in 1:m
         B[i, j] = G[i, j] / s[i]
     end
+    return B
+end
+
+# Factor `BᵀB + ridge I` into the upper triangle of `U`; return half its log-determinant, or
+# -Inf if the factorization fails
+function factor_gram!(U, B, ridge = 0.0)
+    mul!(U, B', B)
+    for j in axes(U, 1)
+        U[j, j] += ridge
+    end
+    issuccess(cholesky!(Hermitian(U, :U); check = false)) || return -Inf
+    logdet = 0.0
+    for j in axes(U, 1)
+        logdet += log(U[j, j])
+    end
+    return logdet
+end
+
+# The leverage scores `σᵢ = bᵢᵀ (BᵀB)⁻¹ bᵢ = ‖U⁻ᵀ bᵢ‖²` of the rows of `B`, for the upper
+# factor `U` of `BᵀB`, into `σ`, with `X` a k × m buffer
+function leverage_scores!(σ, X, U, B)
+    transpose!(X, B)
+    ldiv!(UpperTriangular(U)', X)
+    m, k = size(B)
+    for i in 1:m
+        v = 0.0
+        for j in 1:k
+            v += X[j, i]^2
+        end
+        σ[i] = v
+    end
+    return σ
+end
+
+# Factor the barrier Hessian at slacks `s` into the upper triangle of `U`; return half its
+# log-determinant, or -Inf if the factorization fails. The Vaidya walk scales the rows of
+# `S⁻¹ G` by `√(σᵢ + k/m)` first.
+function factor_hessian!(U, c::BarrierState, s)
+    B = scaled_rows!(c.B, c.warmup.G, s)
     if c.method isa VaidyaWalk
-        # Leverage scores σᵢ = bᵢᵀ (BᵀB)⁻¹ bᵢ = ‖U⁻ᵀ bᵢ‖², then rows scaled by √(σᵢ + k/m)
-        mul!(c.K, B', B)
-        issuccess(cholesky!(Hermitian(c.K, :U); check = false)) || return -Inf
-        transpose!(c.X, B)
-        ldiv!(UpperTriangular(c.K)', c.X)
+        m, k = size(B)
+        isfinite(factor_gram!(c.K, B)) || return -Inf
+        leverage_scores!(c.σ, c.X, c.K, B)
         for i in 1:m
-            σ = 0.0
-            for j in 1:k
-                σ += c.X[j, i]^2
-            end
-            weight = sqrt(σ + k / m)
+            weight = sqrt(c.σ[i] + k / m)
             for j in 1:k
                 B[i, j] *= weight
             end
         end
     end
-    mul!(U, B', B)
-    issuccess(cholesky!(Hermitian(U, :U); check = false)) || return -Inf
-    logdet = 0.0
-    for j in 1:k
-        logdet += log(U[j, j])
-    end
-    return logdet
+    return factor_gram!(U, B)
 end
 
 # ‖U v‖² for the upper factor `U`, the quadratic form vᵀ H v
@@ -160,8 +207,7 @@ function step!(rng::AbstractRNG, c::BarrierState)
     k == 0 && return update_x!(c)
     w = c.warmup
     if !c.ready
-        update_slack!(c)
-        move_inside!(c.z, c.slack, w.h) && update_slack!(c)
+        start_inside!(c.z, c.slack, w.G, w.h)
         c.logdet = factor_hessian!(c.U, c, c.slack)
         isfinite(c.logdet) || throw(ArgumentError("the chain must start strictly inside the polytope"))
         c.logp = start_logdensity(c.density, c.z)
@@ -176,12 +222,7 @@ function step!(rng::AbstractRNG, c::BarrierState)
     for i in eachindex(c.z)
         c.zprop[i] = c.z[i] + c.step[i]
     end
-    mul!(c.slackprop, w.G, c.zprop)
-    inside = true
-    for i in eachindex(c.slackprop)
-        c.slackprop[i] = w.h[i] - c.slackprop[i]
-        inside &= c.slackprop[i] > 0
-    end
+    inside = slacks!(c.slackprop, w.G, w.h, c.zprop)
     c.proposed += 1
     c.last_accepted = false
     if inside
