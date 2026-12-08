@@ -188,10 +188,10 @@ function lp_model(P::Polytope, optimizer)
         isfinite(P.upper[i]) && set_upper_bound(x[i], P.upper[i])
     end
     rows = map(eachindex(b)) do i
-        @constraint(model, sum(A[i, j] * x[j] for j in 1:n if A[i, j] != 0; init = 0.0) <= b[i])
+        @constraint(model, linear_expression(view(A, i, :), x) <= b[i])
     end
     for i in eachindex(d)
-        @constraint(model, sum(C[i, j] * x[j] for j in 1:n if C[i, j] != 0; init = 0.0) == d[i])
+        @constraint(model, linear_expression(view(C, i, :), x) == d[i])
     end
     return model, x, rows
 end
@@ -206,9 +206,31 @@ function Base.isempty(P::Polytope; optimizer = HiGHS.Optimizer)
     solve!(model)
     is_solved_and_feasible(model) && return false
     # With no objective the problem cannot be unbounded, so either status means infeasible
-    status = termination_status(model)
-    status in (INFEASIBLE, INFEASIBLE_OR_UNBOUNDED) && return true
-    return error("the feasibility linear program stopped with status $status")
+    infeasible(model) && return true
+    return lp_error(model, "feasibility")
+end
+
+# `Σ aⱼ xⱼ` over the nonzero `aⱼ`, as a JuMP expression in the variables `x`; the matrices
+# of food web problems are mostly zeros
+linear_expression(a, x) = sum(a[j] * x[j] for j in eachindex(a, x) if a[j] != 0; init = 0.0)
+
+# Whether a linear program stopped because it is infeasible. Presolve may report
+# INFEASIBLE_OR_UNBOUNDED for a program with no objective, which cannot be unbounded.
+infeasible(model) = termination_status(model) in (INFEASIBLE, INFEASIBLE_OR_UNBOUNDED)
+
+# Whether a linear program stopped because its objective is unbounded
+unbounded(model) = termination_status(model) in (DUAL_INFEASIBLE, INFEASIBLE_OR_UNBOUNDED)
+
+# Raise an error naming the status of a linear program that stopped for another reason
+lp_error(model, what) = error("the $what linear program stopped with status $(termination_status(model))")
+
+# The rows of the `n × n` identity for the coordinates `idx`, without building the identity
+function coordinate_rows(idx, n)
+    E = zeros(length(idx), n)
+    for (r, i) in enumerate(idx)
+        E[r, i] = 1.0
+    end
+    return E
 end
 
 # Adapted from PolytopeSamplerMatlab, code/prepare/gmscale.m (commit f85505c, GPL-3.0;

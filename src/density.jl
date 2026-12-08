@@ -140,10 +140,9 @@ end
 function polytope_isbounded(P::Polytope, optimizer)
     n = nvars(P)
     fixed = findall(P.lower .== P.upper)
-    E = Matrix{Float64}(I, n, n)
     C, d = unit_rows(P.C, P.d, P.cnorms)
-    Ceq, deq = independent_rows([C; E[fixed, :]], [d; P.lower[fixed]]; atol = 1.0e-8)
-    T = isempty(deq) ? E : nullspace(Ceq)
+    Ceq, deq = independent_rows([C; coordinate_rows(fixed, n)], [d; P.lower[fixed]]; atol = 1.0e-8)
+    T = isempty(deq) ? Matrix{Float64}(I, n, n) : nullspace(Ceq)
     size(T, 2) == 0 && return true
     x0 = isempty(deq) ? zeros(n) : pinv(Ceq) * deq
     G, _ = reduced_constraints(P, x0, T; clamp = false)

@@ -136,7 +136,7 @@ function add_random_optima(w::Warmup, Z)
         tries += 1
         r = rand(rng, nvars(S)) .- 0.5
         for sense in (MAX_SENSE, MIN_SENSE)
-            p = extreme_point!(s, S, w.cache.optimizer, sense, x -> sum(r[j] * x[j] for j in eachindex(r)))
+            p = extreme_point!(s, S, w.cache.optimizer, sense, x -> linear_expression(r, x))
             p isa Vector{Float64} && add!(p)
         end
     end
@@ -153,7 +153,7 @@ function add_random_optima(w::Warmup, Z)
         # `vᵀz` as a function of `x̄ = c .* x`, with `z = T⁺ (x - center)`
         d = (Tp' * v) ./ c
         for sense in (MAX_SENSE, MIN_SENSE)
-            p = extreme_point!(s, S, w.cache.optimizer, sense, x -> sum(d[j] * x[j] for j in eachindex(d) if d[j] != 0))
+            p = extreme_point!(s, S, w.cache.optimizer, sense, x -> linear_expression(d, x))
             p isa Vector{Float64} && add!(p)
         end
     end
@@ -448,16 +448,12 @@ function thin_warning(width, atol)
     return
 end
 
-# Whether a linear program stopped because its objective is unbounded
-unbounded(model) = termination_status(model) in (DUAL_INFEASIBLE, INFEASIBLE_OR_UNBOUNDED)
-
 # Throw unless a linear program over the polytope found a point: an `ArgumentError` when the
 # polytope is empty, an error naming the status when the solver stopped for another reason
 function check_feasible(model)
     is_solved_and_feasible(model) && return model
-    status = termination_status(model)
-    status in (INFEASIBLE, INFEASIBLE_OR_UNBOUNDED) && throw(ArgumentError("the polytope is empty"))
-    return error("the feasibility linear program stopped with status $status")
+    infeasible(model) && throw(ArgumentError("the polytope is empty"))
+    return lp_error(model, "feasibility")
 end
 
 # `P` with each pair of bounds closer than `atol` fixed at its midpoint, and the largest
@@ -554,7 +550,7 @@ end
 function candidate(x, A, b, P, (kind, i))
     kind === :upper && return x[i], P.upper[i]
     kind === :lower && return -x[i], -P.lower[i]
-    return sum(A[i, j] * x[j] for j in axes(A, 2) if A[i, j] != 0; init = 0.0), b[i]
+    return linear_expression(view(A, i, :), x), b[i]
 end
 
 raise(r) = max(1.0, abs(r))
@@ -665,17 +661,13 @@ end
 function chebyshev_slice(P::Polytope, optimizer, atol, ratol = atol)
     n = nvars(P)
     fixed = findall(P.lower .== P.upper)
-    E = Matrix{Float64}(I, n, n)
     C, d = unit_rows(P.C, P.d, P.cnorms)
-    Ceq, deq = independent_rows([C; E[fixed, :]], [d; P.lower[fixed]]; atol)
+    Ceq, deq = independent_rows([C; coordinate_rows(fixed, n)], [d; P.lower[fixed]]; atol)
     x0 = isempty(deq) ? zeros(n) : pinv(Ceq) * deq
-    T = isempty(deq) ? E : nullspace(Ceq)
+    T = isempty(deq) ? Matrix{Float64}(I, n, n) : nullspace(Ceq)
     T[abs.(T) .< ZERO_TOL] .= 0
     G, h = reduced_constraints(P, x0, T; clamp = false)
-    if size(T, 2) == 0
-        isfeasible(P, x0; atol) || throw(ArgumentError("the polytope is empty"))
-        return x0, T, G, max.(h, 0.0)
-    end
+    size(T, 2) == 0 && return point_slice(P, x0, T, G, h, atol)
     c, r = chebyshev_center(G, h, optimizer)
     if r <= ratol
         tight = implicit_equalities(G, h, optimizer)
@@ -685,15 +677,18 @@ function chebyshev_slice(P::Polytope, optimizer, atol, ratol = atol)
         T = T * nullspace(Ge)
         T[abs.(T) .< ZERO_TOL] .= 0
         G, h = reduced_constraints(P, x0, T; clamp = false)
-        if size(T, 2) == 0
-            isfeasible(P, x0; atol) || throw(ArgumentError("the polytope is empty"))
-            return x0, T, G, max.(h, 0.0)
-        end
+        size(T, 2) == 0 && return point_slice(P, x0, T, G, h, atol)
         c, r = chebyshev_center(G, h, optimizer)
         r > ratol || return nothing
     end
     isbounded(G, optimizer) || throw(ArgumentError("the polytope is unbounded"))
     return shift!(x0, T, G, h, c)
+end
+
+# The slice of dimension 0, the point `x0`, when it lies in `P`
+function point_slice(P, x0, T, G, h, atol)
+    isfeasible(P, x0; atol) || throw(ArgumentError("the polytope is empty"))
+    return x0, T, G, max.(h, 0.0)
 end
 
 # The rows of `G z ≤ h` (nonempty, unit-norm rows) that hold with equality over the polytope,
@@ -721,8 +716,7 @@ function implicit_equalities(G, h, optimizer)
     # small as the rows need without changing which rows reach `t = 1`
     @objective(model, MAX_SENSE, sum(t) - θ / (4Θ))
     solve!(model)
-    is_solved_and_feasible(model) ||
-        error("the implicit-equality linear program stopped with status $(termination_status(model))")
+    is_solved_and_feasible(model) || lp_error(model, "implicit-equality")
     return findall(<(0.5), value.(t))
 end
 
@@ -741,9 +735,8 @@ function isbounded(G, optimizer)
     @constraint(model, G' * y .== 0)
     solve!(model)
     is_solved_and_feasible(model) && return true
-    status = termination_status(model)
-    status in (INFEASIBLE, INFEASIBLE_OR_UNBOUNDED) && return false
-    return error("the boundedness linear program stopped with status $status")
+    infeasible(model) && return false
+    return lp_error(model, "boundedness")
 end
 
 # The bounds and inequalities of `P` as `G z ≤ h` for `x = center + T z`, with unit-norm rows.
@@ -814,7 +807,7 @@ function active_equalities(P::Polytope, points, center, atol, c = ones(nvars(P))
     end
     fixed = findall(P.lower .== P.upper)
     if !isempty(fixed)
-        push!(rows, Matrix{Float64}(I, n, n)[fixed, :])
+        push!(rows, coordinate_rows(fixed, n))
         push!(rhs, P.lower[fixed])
     end
     return reduce(vcat, rows), reduce(vcat, rhs), width
@@ -860,7 +853,7 @@ function slack_points(s::LPState, P::Polytope, optimizer, points, atol, c = ones
         f = norm(c .* view(A, i, :))
         isthin(maximum(b[i] .- view(A, i, :)' * points), f, atol) || continue
         any(p -> !isthin(b[i] - dot(view(A, i, :), p), f, atol), found) && continue
-        objective(x) = sum(A[i, j] * x[j] for j in axes(A, 2) if A[i, j] != 0; init = 0.0)
+        objective(x) = linear_expression(view(A, i, :), x)
         p = checked_point(extreme_point!(s, P, optimizer, MIN_SENSE, objective), "the slack of inequality $i")
         isthin(b[i] - dot(view(A, i, :), p), f, atol) || push!(found, p)
     end
