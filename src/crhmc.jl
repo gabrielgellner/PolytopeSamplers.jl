@@ -117,6 +117,8 @@ mutable struct CRHMCState{D}
     const dKdp::Vector{Float64}
     const dU::Vector{Float64}
     const dU_z::Vector{Float64} # point at which dU was computed
+    const dU0::Vector{Float64} # ∇U at `dU0_z`, kept when a proposal overwrites dU
+    const dU0_z::Vector{Float64}
     const work::Vector{Float64}
     const w::Vector{Float64} # ≈ g(zmid)⁻¹ pmid, refined once per iteration
     const smid::Vector{Float64} # slacks at zmid
@@ -130,6 +132,10 @@ mutable struct CRHMCState{D}
     const X::Matrix{Float64} # U⁻ᵀ Bᵀ, for leverage scores
     logdet::Float64 # ½ log det g
     metric_ok::Bool
+    # log densities, so that a step evaluates ℓ only with its gradient at the proposal
+    logp::Float64 # ℓ(z)
+    logp_dU::Float64 # ℓ(dU_z)
+    logp_dU0::Float64 # ℓ(dU0_z)
     # step size adaptation
     h::Float64
     momentum::Float64
@@ -166,10 +172,9 @@ function AbstractMCMC.getstats(c::CRHMCState{Nothing})
         step_size = c.last_step_size,
     )
 end
-# The state keeps no log density, so this evaluates it once, outside the step
 function AbstractMCMC.getstats(c::CRHMCState)
     return (;
-        lp = logdensity_z(c.density, c.z), is_accept = c.last_accepted,
+        lp = c.logp, is_accept = c.last_accepted,
         acceptance_rate = c.accepted / max(c.proposed, 1), step_size = c.last_step_size,
     )
 end
@@ -190,10 +195,11 @@ function crhmc_state(method::CRHMC, w::Warmup, density)
         method, w, density,
         v(), copy(w.center), v(), # z, x, p
         v(), v(), v(), v(), v(), v(), v(), # z1, p1, z2, p2, zmid, pmid, zold
-        v(), v(), v(), fill(NaN, k), # dKdz, dKdp, dU, dU_z
+        v(), v(), v(), fill(NaN, k), v(), fill(NaN, k), # dKdz, dKdp, dU, dU_z, dU0, dU0_z
         v(), v(), zeros(m), zeros(m), # work, w, smid, Gd
         fill(NaN, k), zeros(m), zeros(m), # metric_z, s, Gw
         zeros(m, k), zeros(k, k), zeros(k, m), 0.0, false, # B, U, X, logdet, metric_ok
+        0.0, 0.0, 0.0, # logp, logp_dU, logp_dU0
         h, 1 - min(1, h / method.effective_step_size), 0.0, 0.0, false, # h, momentum, …
         0, 0.0, 0.0, 0.0, false, false, 0, 0, false, NaN,
     )
@@ -232,7 +238,8 @@ function metric!(c::CRHMCState, z)
     return ok
 end
 
-# ∇U = Gᵀ (σ ./ s) - ∇ℓ, with σ the leverage scores of S⁻¹ G and ℓ the log density
+# ∇U = Gᵀ (σ ./ s) - ∇ℓ, with σ the leverage scores of S⁻¹ G and ℓ the log density; ℓ(z),
+# which comes with the gradient, goes to `c.logp_dU`
 function grad_potential!(out, c::CRHMCState, z)
     metric!(c, z) || return false
     transpose!(c.X, c.B)
@@ -246,7 +253,7 @@ function grad_potential!(out, c::CRHMCState, z)
         c.Gw[i] = σ / c.s[i]
     end
     mul!(out, c.warmup.G', c.Gw)
-    c.density === nothing || add_gradient_z!(out, c.density, z, -1.0)
+    c.logp_dU = c.density === nothing ? 0.0 : add_gradient_z!(out, c.density, z, -1.0)
     return true
 end
 
@@ -264,12 +271,12 @@ function grad_kinetic!(dKdp, dKdz, c::CRHMCState, z, p)
     return true
 end
 
-# H(z, p) = -ℓ(z) + ½ log det g + ½ pᵀ g⁻¹ p; Inf outside the polytope
-function hamiltonian(c::CRHMCState, z, p)
+# H(z, p) = -ℓ(z) + ½ log det g + ½ pᵀ g⁻¹ p, given `logp = ℓ(z)`; Inf outside the polytope
+function hamiltonian(c::CRHMCState, z, p, logp = logdensity_or_zero(c.density, z))
     metric!(c, z) || return Inf
     copyto!(c.work, p)
     ldiv!(UpperTriangular(c.U)', c.work)
-    return c.logdet + sum(abs2, c.work) / 2 - logdensity_or_zero(c.density, z)
+    return c.logdet + sum(abs2, c.work) / 2 - logp
 end
 
 # Slacks `h - G z` into `s`; false if any is not positive
@@ -309,9 +316,15 @@ end
 # web), so a midpoint outside ends the step. Refactoring whenever an update fails to halve
 # took 1 to 4 factorizations per step without fewer failures.
 function implicit_midpoint!(c::CRHMCState, h)
-    # The gradient at the end of an accepted step is the one needed at the start of the next
+    # The gradient at the end of an accepted step is the one needed at the start of the next;
+    # after a rejection it is the one kept from before the proposal
     if c.z == c.dU_z
         metric!(c, c.z) || return 0
+    elseif c.z == c.dU0_z
+        metric!(c, c.z) || return 0
+        copyto!(c.dU, c.dU0)
+        copyto!(c.dU_z, c.dU0_z)
+        c.logp_dU = c.logp_dU0
     else
         grad_potential!(c.dU, c, c.z) || return 0
         copyto!(c.dU_z, c.z)
@@ -369,6 +382,10 @@ function implicit_midpoint!(c::CRHMCState, h)
         end
         dist /= h
         if dist < tol
+            # Keep the gradient at z, in case the proposal is rejected
+            copyto!(c.dU0, c.dU)
+            copyto!(c.dU0_z, c.dU_z)
+            c.logp_dU0 = c.logp_dU
             grad_potential!(c.dU, c, c.z2) || return 0
             copyto!(c.dU_z, c.z2)
             for i in eachindex(c.p2)
@@ -406,17 +423,18 @@ function step!(rng::AbstractRNG, c::CRHMCState)
     if !c.started
         slacks!(c.s, c, c.z) || move_inside!(c.z, c.s, c.warmup.h)
         metric!(c, c.z) || throw(ArgumentError("the chain must start strictly inside the polytope"))
-        start_logdensity(c.density, c.z)
+        c.logp = start_logdensity(c.density, c.z)
         refresh_momentum!(rng, c, 0.0)
         c.started = true
     end
     h = c.h
     refresh_momentum!(rng, c, c.momentum)
-    H1 = hamiltonian(c, c.z, c.p)
+    H1 = hamiltonian(c, c.z, c.p, c.logp)
     iterations = implicit_midpoint!(c, h)
     prob = 0.0
     if iterations > 0
-        H2 = hamiltonian(c, c.z2, c.p2)
+        # the integrator ends with the gradient, and ℓ, at z2
+        H2 = hamiltonian(c, c.z2, c.p2, c.logp_dU)
         prob = isfinite(H2) ? min(1.0, exp(H1 - H2)) : 0.0
     end
     c.proposed += 1
@@ -426,6 +444,7 @@ function step!(rng::AbstractRNG, c::CRHMCState)
     if accept
         copyto!(c.z, c.z2)
         copyto!(c.p, c.p2)
+        c.logp = c.logp_dU
         c.accepted += 1
     else
         c.p .*= -1
