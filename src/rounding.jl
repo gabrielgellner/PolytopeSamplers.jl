@@ -19,11 +19,10 @@ function chebyshev_center(G, h, optimizer)
     @objective(model, MAX_SENSE, r)
     solve!(model)
     if !is_solved_and_feasible(model)
-        status = termination_status(model)
-        status == INFEASIBLE && throw(ArgumentError("the polytope is empty"))
-        status in (DUAL_INFEASIBLE, INFEASIBLE_OR_UNBOUNDED) &&
-            throw(ArgumentError("the polytope is unbounded: it holds balls of any radius"))
-        error("the Chebyshev center linear program stopped with status $status")
+        # The program is feasible (r = 0) whenever the polytope is not empty
+        termination_status(model) == INFEASIBLE && throw(ArgumentError("the polytope is empty"))
+        unbounded(model) && throw(ArgumentError("the polytope is unbounded: it holds balls of any radius"))
+        lp_error(model, "Chebyshev center")
     end
     c, radius = value.(z), value(r)
     # volesti rejects a ball with NaN or Inf (hpolytope.h); `r ≥ 0` holds to the solver's
