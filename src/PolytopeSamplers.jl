@@ -12,7 +12,7 @@ using JuMP: @constraint, @objective, @variable, DUAL_INFEASIBLE, INFEASIBLE,
     solver_name,
     termination_status, time_limit_sec, value
 using LinearAlgebra: Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
-    ColumnNorm, normalize!, nullspace, pinv, qr, rank, svd, transpose!
+    ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, transpose!
 using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!
 using MCMCDiagnosticTools: ess_rhat, mcse
 using Statistics: mean, quantile, std
