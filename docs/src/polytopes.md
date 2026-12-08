@@ -179,3 +179,59 @@ simplex10 = Polytope(zeros(10), fill(Inf, 10); A = ones(1, 10), b = [1.0])
 X = sample(Xoshiro(1), warmup(simplex10), BilliardWalk(), 10_000)
 first(ranges(simplex10)[2]), maximum(X[1, :])
 ```
+
+## Linear inverse models from R
+
+Food-web flows estimated as linear inverse models are often written in the text format of
+the R package LIM and sampled with `limSolve::xsample`. [`LIM.read`](@ref) reads such a
+file, and `Polytope(m)` gives its polytope of flows: `x ≥ 0`, the mass balances and
+equalities `E x = F`, and the inequalities `G x ≥ H`.
+
+```@example polytopes
+text = """
+## STOCKS
+Phy
+Zoo
+## END STOCKS
+## EXTERNALS
+CO2
+Out
+## END EXTERNALS
+## FLOWS
+GPP:     CO2 -> Phy
+PhyResp: Phy -> CO2
+PhyOut:  Phy -> Out
+Grazing: Phy -> Zoo
+ZooResp: Zoo -> CO2
+ZooOut:  Zoo -> Out
+## END FLOWS
+## VARIABLES
+NPP = GPP - PhyResp
+## END VARIABLES
+## EQUALITIES
+GPP = 100
+## END EQUALITIES
+## INEQUALITIES
+PhyResp = [0.1, 0.3] * GPP
+ZooResp = 0.6 * Grazing
+## END INEQUALITIES
+"""
+m = LIM.read(IOBuffer(text))
+```
+
+The matrices match those of `LIM::Setup` row by row, so a model can be checked against
+one built in R. LIM reads `a = b` among the inequalities, here `ZooResp = 0.6 * Grazing`,
+as the two rows `a ≥ b` and `a ≤ b`. [`warmup`](@ref) finds that equality, so the 6 flows
+vary in 2 directions: 3 equalities and this one leave 2.
+
+```@example polytopes
+w = warmup(Xoshiro(1), Polytope(m))
+size(w.transform, 2)
+```
+
+[`LIM.variable`](@ref) evaluates a variable of the file at sampled flows:
+
+```@example polytopes
+X = sample(Xoshiro(2), w, BilliardWalk(), 1000)
+extrema(LIM.variable(m, "NPP", X))
+```

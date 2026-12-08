@@ -33,7 +33,7 @@ end
         )
     end
     @testset "$file" for file in (
-            "polytope.jl", "warmup.jl", "sampler.jl", "diagnostics.jl", "correctness.jl",
+            "polytope.jl", "lim.jl", "warmup.jl", "sampler.jl", "diagnostics.jl", "correctness.jl",
             "adaptive.jl", "crhmc.jl", "density.jl", "volume.jl", "overlap.jl",
         )
         include_test(file)

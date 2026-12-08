@@ -174,19 +174,38 @@ end
 
 step_rows(step, _) = throw(ArgumentError("a step is a pair (A, b) or a Polytope, got $(typeof(step))"))
 
-# The minimum and maximum of `a ⋅ x` over `P`, by two linear programs in the scaled variables
-# `y = c .* x` of `warmup`
-function extent(P::Polytope, a, optimizer)
+# A linear program over a polytope in the scaled variables `y = c .* x` of `warmup`, built
+# once per step: `extent` sets its objective for each row, and `cut!` adds a cutting row
+struct ExtentModel{M, Y}
+    model::M
+    y::Y
+    c::Vector{Float64}
+end
+
+function ExtentModel(P::Polytope, optimizer)
     Q, c = scaled_polytope(P)
     model, y, _ = lp_model(Q, optimizer)
-    ac = a ./ c
-    f = sum(ac[j] * y[j] for j in eachindex(y) if ac[j] != 0; init = 0.0)
+    return ExtentModel(model, y, c)
+end
+
+# The minimum and maximum of `a ⋅ x` over the polytope of `e`
+function extent(e::ExtentModel, a)
+    f = linear_expression(a ./ e.c, e.y)
     return map((MIN_SENSE, MAX_SENSE)) do sense
-        @objective(model, sense, f)
-        solve!(model)
-        is_solved_and_feasible(model) && return value(f)
-        throw(ErrorException("retained_fraction: the linear program for a row's extent stopped with status $(termination_status(model))"))
+        @objective(e.model, sense, f)
+        solve!(e.model)
+        is_solved_and_feasible(e.model) && return value(f)
+        lp_error(e.model, "extent")
     end
+end
+
+# Add `a ⋅ x ≤ β` to the polytope of `e`, as a row of unit norm in `y` like those of
+# `lp_model`, so that the solver's tolerance stays a distance
+function cut!(e::ExtentModel, a, β)
+    ac = a ./ e.c
+    r = norm(ac)
+    @constraint(e.model, linear_expression(ac ./ r, e.y) <= β / r)
+    return e
 end
 
 # `K` with the inequalities `A x ≤ b` and equalities `C x = d` added
@@ -198,22 +217,22 @@ add_rows(K, A, b, C = zeros(0, nvars(K)), d = zeros(0)) =
 # (none for the other statuses)
 function step_fraction(rng, K, w, A, b, C, d, build; error, nchains, n, max_n, atol, optimizer)
     isempty(add_rows(K, A, b, C, d); optimizer) && return :empty, Tuple{Float64, Float64, Bool}[]
+    model = ExtentModel(K, optimizer)
     # An equality that varies over K leaves a slice of lower dimension
     for i in axes(C, 1)
-        lo, hi = extent(K, view(C, i, :), optimizer)
+        lo, hi = extent(model, view(C, i, :))
         (lo < d[i] - atol || hi > d[i] + atol) && return :lower_dimensional, Tuple{Float64, Float64, Bool}[]
     end
     # Each inequality on the body left by the cutting rows before it: redundant, cutting, or
     # leaving only a face. A cutting row lowers from its maximum `hi` over that body to `β`.
     cuts = Tuple{Vector{Float64}, Float64, Float64}[]
-    body = K
     for i in axes(A, 1)
         a = A[i, :]
-        lo, hi = extent(body, a, optimizer)
+        lo, hi = extent(model, a)
         hi <= b[i] + atol && continue
         lo >= b[i] - atol && return :lower_dimensional, Tuple{Float64, Float64, Bool}[]
         push!(cuts, (a, b[i], hi))
-        body = add_rows(body, a', b[i])
+        cut!(model, a, b[i])
     end
     isempty(cuts) && return :redundant, Tuple{Float64, Float64, Bool}[]
     # The pilot chains of every phase come first, so that the error splits over all of them.

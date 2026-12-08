@@ -155,6 +155,18 @@ r = sample_until_converged(Xoshiro(1), t, CoordinateHitAndRun())
 - `CRHMC()` adds `-ℓ` to its potential and needs the gradient of `ℓ`.
 - `BilliardWalk()` and `ACHR()` sample only the uniform distribution.
 
+### Linear inverse models from R
+
+`LIM.read(path)` reads a linear inverse model in the text format of the R package LIM
+(van Oevelen et al. 2010), and `Polytope(m)` gives its polytope of flows, which
+`limSolve::xsample` samples:
+
+```julia
+m = LIM.read("foodweb.txt")      # E x = F, G x ≥ H, x ≥ 0, as LIM::Setup builds them
+r = sample_until_converged(Xoshiro(1), warmup(Polytope(m)))
+npp = LIM.variable(m, "NPP", reduce(hcat, r.chains))
+```
+
 ### Threads
 
 Start Julia with threads (`julia --threads=auto`) and two kinds of work run in parallel:

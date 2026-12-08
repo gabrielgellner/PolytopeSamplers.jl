@@ -19,11 +19,10 @@ function chebyshev_center(G, h, optimizer)
     @objective(model, MAX_SENSE, r)
     solve!(model)
     if !is_solved_and_feasible(model)
-        status = termination_status(model)
-        status == INFEASIBLE && throw(ArgumentError("the polytope is empty"))
-        status in (DUAL_INFEASIBLE, INFEASIBLE_OR_UNBOUNDED) &&
-            throw(ArgumentError("the polytope is unbounded: it holds balls of any radius"))
-        error("the Chebyshev center linear program stopped with status $status")
+        # The program is feasible (r = 0) whenever the polytope is not empty
+        termination_status(model) == INFEASIBLE && throw(ArgumentError("the polytope is empty"))
+        unbounded(model) && throw(ArgumentError("the polytope is unbounded: it holds balls of any radius"))
+        lp_error(model, "Chebyshev center")
     end
     c, radius = value.(z), value(r)
     # volesti rejects a ball with NaN or Inf (hpolytope.h); `r ≥ 0` holds to the solver's
@@ -86,18 +85,28 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
     last_r1 = last_r2 = prev_obj = -Inf
     converged = false
     failed = false
+    # The buffers of each iteration, allocated once: at m = 2000, k = 300, building them anew
+    # took 798 MiB over 20 iterations and a quarter of the time in garbage collection (#127)
     E2 = zeros(n, n)
+    L = zeros(n, n) # Cholesky factor of E2
+    ATP_A = zeros(n, n)
+    Ay = zeros(m, n) # √y .* A, then W = A / U
+    YA = zeros(m, n)
+    Tm = zeros(m, n)
+    ATPt = zeros(m, n) # the transpose of ATP
+    Q = zeros(m, m) # A E2⁻¹ Aᵀ, then the Newton matrix
     for i in 1:maxiter
-        Ay = sqrt.(y) .* A
-        E2 = Ay' * Ay
-        F = cholesky(Symmetric(E2); check = false)
+        Ay .= sqrt.(y) .* A
+        mul!(E2, Ay', Ay)
+        copyto!(L, E2)
+        F = cholesky!(Symmetric(L); check = false)
         if !issuccess(F)
             failed = true
             break
         end
         objval = sum(log, diag(F.U)) # half the log-determinant of E2
-        W = A / F.U
-        Q = W * W'
+        W = rdiv!(copyto!(Ay, A), F.U)
+        mul!(Q, W, W')
         h = sqrt.(max.(diag(Q), 0.0))
         if i == 1
             t = minimum(bmAx ./ h)
@@ -140,11 +149,15 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
             break
         end
 
-        # Newton step on the primal-dual system
-        YQ = y .* Q
-        Gm = YQ .* YQ'
+        # Newton step on the primal-dual system. `Q` is symmetric (from `W Wᵀ`), so the Schur
+        # product `(y .* Q) .* (y .* Q)'` has entries `(yᵢ Qᵢⱼ)(yⱼ Qᵢⱼ)`, written over `Q` by a
+        # loop, as a broadcast from `Q` into itself would copy it first
+        Gm = Q
+        for j in axes(Gm, 2), i in axes(Gm, 1)
+            Gm[i, j] = (y[i] * Q[i, j]) * (y[j] * Q[i, j])
+        end
         y2h = 2 .* yh
-        YA = y .* A
+        YA .= y .* A
         for j in 1:m
             Gm[j, j] += max(reg, y2h[j] * z[j])
         end
@@ -153,11 +166,13 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
             failed = true
             break
         end
-        Tm = FG \ ((h .+ z) .* YA)
-        ATP = (y2h .* Tm .- YA)'
+        Tm .= (h .+ z) .* YA
+        ldiv!(FG, Tm)
+        ATPt .= y2h .* Tm .- YA
+        ATP = ATPt'
         R3Dy = R3 ./ y
         R23 = R2 .- R3Dy
-        ATP_A = ATP * A
+        mul!(ATP_A, ATP, A)
         for j in 1:n
             ATP_A[j, j] += reg
         end

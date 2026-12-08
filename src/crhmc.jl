@@ -211,28 +211,11 @@ function metric!(c::CRHMCState, z)
     z == c.metric_z && return c.metric_ok
     copyto!(c.metric_z, z)
     G = c.warmup.G
-    mul!(c.s, G, z)
-    ok = true
-    for i in eachindex(c.s)
-        c.s[i] = c.warmup.h[i] - c.s[i]
-        ok &= c.s[i] > 0
-    end
+    ok = slacks!(c.s, G, c.warmup.h, z)
     if ok
-        m, k = size(G)
-        for j in 1:k, i in 1:m
-            c.B[i, j] = G[i, j] / c.s[i]
-        end
-        mul!(c.U, c.B', c.B)
-        for j in 1:k
-            c.U[j, j] += CRHMC_RIDGE
-        end
-        ok = issuccess(cholesky!(Hermitian(c.U, :U); check = false))
-        if ok
-            c.logdet = 0.0
-            for j in 1:k
-                c.logdet += log(c.U[j, j])
-            end
-        end
+        logdet = factor_gram!(c.U, scaled_rows!(c.B, G, c.s), CRHMC_RIDGE)
+        ok = isfinite(logdet)
+        ok && (c.logdet = logdet)
     end
     c.metric_ok = ok
     return ok
@@ -242,15 +225,9 @@ end
 # which comes with the gradient, goes to `c.logp_dU`
 function grad_potential!(out, c::CRHMCState, z)
     metric!(c, z) || return false
-    transpose!(c.X, c.B)
-    ldiv!(UpperTriangular(c.U)', c.X)
-    m, k = size(c.B)
-    for i in 1:m
-        σ = 0.0
-        for j in 1:k
-            σ += c.X[j, i]^2
-        end
-        c.Gw[i] = σ / c.s[i]
+    leverage_scores!(c.Gw, c.X, c.U, c.B)
+    for i in eachindex(c.Gw)
+        c.Gw[i] /= c.s[i]
     end
     mul!(out, c.warmup.G', c.Gw)
     c.logp_dU = c.density === nothing ? 0.0 : add_gradient_z!(out, c.density, z, -1.0)
@@ -277,17 +254,6 @@ function hamiltonian(c::CRHMCState, z, p, logp = logdensity_or_zero(c.density, z
     copyto!(c.work, p)
     ldiv!(UpperTriangular(c.U)', c.work)
     return c.logdet + sum(abs2, c.work) / 2 - logp
-end
-
-# Slacks `h - G z` into `s`; false if any is not positive
-function slacks!(s, c::CRHMCState, z)
-    mul!(s, c.warmup.G, z)
-    ok = true
-    for i in eachindex(s)
-        s[i] = c.warmup.h[i] - s[i]
-        ok &= s[i] > 0
-    end
-    return ok
 end
 
 # g v = Gᵀ ((G v) ./ s²) for the metric at slacks `s`, into `out`, in O(mk)
@@ -343,7 +309,7 @@ function implicit_midpoint!(c::CRHMCState, h)
             c.zmid[i] = (c.z1[i] + c.z2[i]) / 2
             c.pmid[i] = (c.p1[i] + c.p2[i]) / 2
         end
-        slacks!(c.smid, c, c.zmid) || return 0
+        slacks!(c.smid, c.warmup.G, c.warmup.h, c.zmid) || return 0
         # When the refinement is slow to converge, factor the metric at the current midpoint
         # and refine with that. A step that fails to converge is rejected, and failures
         # concentrated near the boundary bias the chain toward the interior: with the
@@ -421,7 +387,7 @@ function step!(rng::AbstractRNG, c::CRHMCState)
     k = length(c.z)
     k == 0 && return update_x!(c)
     if !c.started
-        slacks!(c.s, c, c.z) || move_inside!(c.z, c.s, c.warmup.h)
+        start_inside!(c.z, c.s, c.warmup.G, c.warmup.h)
         metric!(c, c.z) || throw(ArgumentError("the chain must start strictly inside the polytope"))
         c.logp = start_logdensity(c.density, c.z)
         refresh_momentum!(rng, c, 0.0)
