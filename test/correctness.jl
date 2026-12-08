@@ -21,11 +21,6 @@ using LinearAlgebra: I, cross, rank, svdvals
 using Random: Xoshiro
 using Statistics: mean
 
-const all_methods = (
-    HitAndRun(), ACHR(), CoordinateHitAndRun(), CoordinateHitAndRun(scan = :random), BilliardWalk(),
-    DikinWalk(), VaidyaWalk(), CRHMC(),
-)
-
 # Four chains and their diagnostics. The Metropolis-filtered barrier walks need about 50
 # times as many steps per effective sample as the others, so they run 40 times as long.
 function run_chains(w, method; n = 2_000, thinning = 5, seed = 1)
@@ -40,21 +35,18 @@ end
 # five standard errors of the truth and every standard deviation within six. Over 40 seeds
 # these z-scores have root mean square 0.9 to 1.1 for every method, and about 1% exceed 3;
 # standard deviations have the heavier tail.
-function moments_match(d, μ, σ)
-    return all(@. abs(d.mean - μ) < 5 * d.mcse_mean) && all(@. abs(d.std - σ) < 6 * d.mcse_std)
-end
 
 skinny_cube(d) = Polytope([-100.0; fill(-1.0, d - 1)], [100.0; fill(1.0, d - 1)])
 
 @testset "correctness" begin
-    @testset "10-dimensional cube ($m)" for m in all_methods
+    @testset "10-dimensional cube ($m)" for m in ALL_METHODS
         w = warmup(Polytope(fill(-1.0, 10), fill(1.0, 10)))
         d = run_chains(w, m)
         @test d.max_rhat < 1.1
         @test moments_match(d, zeros(10), fill(sqrt(1 / 3), 10))
     end
 
-    @testset "skinny cube, rounded ($m)" for m in all_methods
+    @testset "skinny cube, rounded ($m)" for m in ALL_METHODS
         w = warmup(skinny_cube(10))
         d = run_chains(w, m)
         @test d.max_rhat < 1.1
@@ -78,7 +70,7 @@ skinny_cube(d) = Polytope([-100.0; fill(-1.0, d - 1)], [100.0; fill(1.0, d - 1)]
         @test unrounded.max_rhat > rounded.max_rhat
     end
 
-    @testset "10-dimensional simplex ($m)" for m in all_methods
+    @testset "10-dimensional simplex ($m)" for m in ALL_METHODS
         # x ≥ 0, sum(x) = 1: the marginals are Beta(1, 9), with mean 1/10 and variance 9/1100
         w = warmup(Polytope(zeros(10), ones(10); C = ones(1, 10), d = [1.0]))
         d = run_chains(w, m; thinning = 10)
@@ -86,7 +78,7 @@ skinny_cube(d) = Polytope([-100.0; fill(-1.0, d - 1)], [100.0; fill(1.0, d - 1)]
         @test moments_match(d, fill(0.1, 10), fill(sqrt(9 / 1100), 10))
     end
 
-    @testset "chains started at a vertex stay inside ($m)" for m in all_methods
+    @testset "chains started at a vertex stay inside ($m)" for m in ALL_METHODS
         P = Polytope(fill(-1.0, 3), fill(1.0, 3))
         w = warmup(P; extremes = true)
         @test !isempty(w.zpoints) # the loop below ran on no points before #41
