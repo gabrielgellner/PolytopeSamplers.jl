@@ -439,12 +439,44 @@ transition(c) = Transition(copy(c.x), AbstractMCMC.getstats(c))
 
 function AbstractMCMC.step(
         rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler;
-        initial_params = nothing, kwargs...,
+        initial_params = nothing, inner_discard_initial::Integer = 0, kwargs...,
     )
     start = something(initial_params, rng)
     c = step!(rng, start_state(method, model, start))
+    if inner_discard_initial > 0
+        skip!(rng, c, inner_discard_initial - 1)
+        step!(rng, c)
+    end
     check_state(c)
     return transition(c), c
+end
+
+# `n` steps whose points are thrown away, which skip computing `x`
+function skip!(rng, c, n)
+    for _ in 1:n
+        advance!(rng, c)
+    end
+    return c
+end
+
+# AbstractMCMC runs each step that `discard_initial` or `thinning` throws away through its
+# sample loop, at about 700 bytes and 5 times the cost of the step on a small polytope (#134).
+# Without an `initial_state` or `num_warmup`, `sample` passes both to the steps as
+# `inner_discard_initial` and `inner_thinning` instead, and the steps skip them in a loop,
+# with the same moves in the same order, so the chains are unchanged. A chain continued from
+# a state takes AbstractMCMC's loop, as its first step is not thinned.
+function inner_skips(initial_state, kwargs)
+    (initial_state === nothing && !haskey(kwargs, :num_warmup)) || return kwargs
+    # each chain of an ensemble comes back through `sample` with the keywords already moved
+    haskey(kwargs, :inner_thinning) && return kwargs
+    discard = get(kwargs, :discard_initial, 0)
+    thinning = get(kwargs, :thinning, 1)
+    # AbstractMCMC's checks, which it no longer sees
+    discard >= 0 || throw(ArgumentError("number of discarded samples must be non-negative"))
+    return (;
+        kwargs..., discard_initial = 0, thinning = 1,
+        inner_discard_initial = discard, inner_thinning = thinning,
+    )
 end
 
 # A chain continued from `initial_state` writes into that state, so `sample` continues each
@@ -457,7 +489,8 @@ function AbstractMCMC.sample(
     )
     return invoke(
         sample, Tuple{AbstractRNG, AbstractModel, AbstractSampler, Any},
-        rng, model, method, N_or_isdone; initial_state = copy_state(initial_state), kwargs...,
+        rng, model, method, N_or_isdone; initial_state = copy_state(initial_state),
+        inner_skips(initial_state, kwargs)...,
     )
 end
 
@@ -470,7 +503,8 @@ function AbstractMCMC.sample(
     return invoke(
         sample,
         Tuple{AbstractRNG, AbstractModel, AbstractSampler, AbstractMCMCEnsemble, Integer, Integer},
-        rng, model, method, ensemble, N, nchains; initial_state = states, kwargs...,
+        rng, model, method, ensemble, N, nchains; initial_state = states,
+        inner_skips(initial_state, kwargs)...,
     )
 end
 
@@ -490,13 +524,15 @@ check_state(c) = c
 # A step whose point `sample` throws away (`discard_sample`, set for thinning and
 # `discard_initial`) skips `x` and the transition
 function AbstractMCMC.step(
-        rng::AbstractRNG, ::SamplingModel, ::PolytopeSampler, c; discard_sample::Bool = false, kwargs...,
+        rng::AbstractRNG, ::SamplingModel, ::PolytopeSampler, c; discard_sample::Bool = false,
+        inner_thinning::Integer = 1, kwargs...,
     )
     if discard_sample
         advance!(rng, c)
         check_state(c)
         return nothing, c
     end
+    skip!(rng, c, inner_thinning - 1)
     step!(rng, c)
     check_state(c)
     return transition(c), c

@@ -12,6 +12,7 @@ function AbstractMCMC.bundle_samples(
         samples::Vector{<:PolytopeSamplers.Transition}, ::AbstractMCMC.AbstractModel, ::PolytopeSampler,
         state, ::Type{Chains};
         param_names = nothing, stats = missing, discard_initial::Integer = 0, thinning::Integer = 1,
+        inner_discard_initial::Integer = discard_initial, inner_thinning::Integer = thinning,
         kwargs...,
     )
     n = length(state.x)
@@ -28,7 +29,7 @@ function AbstractMCMC.bundle_samples(
     end
     name_map = (; parameters = Symbol.(names), internals)
     info = stats === missing ? (;) : (; start_time = stats.start, stop_time = stats.stop)
-    return Chains(vals, vcat(Symbol.(names), internals), name_map; start = discard_initial + 1, thin = thinning, info)
+    return Chains(vals, vcat(Symbol.(names), internals), name_map; start = inner_discard_initial + 1, thin = inner_thinning, info)
 end
 
 end
