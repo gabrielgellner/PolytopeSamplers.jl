@@ -89,8 +89,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
 - The step clamps constraint slacks at zero and ignores direction components below
   `ZERO_TOL`, so rounding never gives an interval that excludes the current point; it does
   not tighten bounds.
-- `step!` is type stable and allocation free; `test/sampler.jl` enforces this with JET's
-  `@test_opt` and AllocCheck. Keep it so when adding a method.
+- `step!` is type stable and allocation free; `test/sampler.jl` (uniform states) and
+  `test/density.jl` (function and Gaussian targets) enforce this with JET's `@test_opt` and
+  AllocCheck. Keep it so when adding a method.
 - Julia 1.13 only. Imports are explicit (`using X: a, b`), checked by ExplicitImports.
 
 ## Adapting code from other samplers

@@ -309,7 +309,7 @@ logdensity_x(d::ZDensity, x) = Float64(LogDensityProblems.logdensity(d.ℓ, x))
 # `-(x - μ)ᵀ Q (x - μ) / 2 - cᵀx` in the chain's buffers, without allocating
 function logdensity_x(d::ZDensity{QuadraticLogDensity}, x)
     q = d.ℓ
-    d.r .= x .- q.μ
+    residual!(d.r, x, q.μ)
     mul!(d.g, q.Q, d.r)
     return -dot(d.r, d.g) / 2 - dot(q.c, x)
 end
@@ -332,11 +332,22 @@ end
 
 function logdensity_and_gradient_x!(d::ZDensity{QuadraticLogDensity}, x)
     q = d.ℓ
-    d.r .= x .- q.μ
+    residual!(d.r, x, q.μ)
     mul!(d.g, q.Q, d.r)
     value = -dot(d.r, d.g) / 2 - dot(q.c, x)
-    d.g .= .-d.g .- q.c
+    for i in eachindex(d.g, q.c)
+        d.g[i] = -d.g[i] - q.c[i]
+    end
     return value, d.g
+end
+
+# `r .= x .- μ` as a loop: AllocCheck counts the broadcast's unaliasing copy as an
+# allocation, although it never runs here (#133)
+function residual!(r, x, μ)
+    for i in eachindex(r, x, μ)
+        r[i] = x[i] - μ[i]
+    end
+    return r
 end
 
 # A quadratic log density in the coordinates `z` of a warmup, `-zᵀ Q z / 2 - gᵀ z` up to a
