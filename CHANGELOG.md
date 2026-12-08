@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0] - 2026-12-08
+
+### Features
+
+- **overlap**: Add intersect and retained_fraction for the share of a polytope that added constraints keep
+- **lim**: Read linear inverse models in the text format of the R package LIM (#140)
+
+### Performance
+
+- **warmup**: Take the inscribed radius from the slacks after ellipsoid rounding, skipping a dense linear program (#119)
+- **warmup**: Solve the redundancy programs on several threads (#120)
+- **warmup**: Factor the transform once and collect ACHR's points in linear time (#124)
+- **polytope**: Check constraint violations with matrix products and stored row norms (#125)
+- **crhmc**: Evaluate the log density once per step (#126)
+- **rounding**: Allocate the matrices of the ellipsoid solver once (#127)
+- **sampler**: Skip thinned and discarded steps in the sampler's own loop (#134)
+
+### Refactoring
+
+- **sampler**: Share the barrier linear algebra of the barrier walks and CRHMC (#128)
+- **warmup**: Share the linear-program helpers of warmup, polytope and overlap (#129)
+- **warmup**: Split warmup into steps and build the reduced constraints with one product (#130)
+- **volume**: Merge the ball and halfspace chains of volume and retained_fraction (#131)
+- Clean up boxed captures, type tests, dead code, names and comments (#135)
+
+### Testing
+
+- **density**: Check density steps with JET and AllocCheck (#133)
+- Share test helpers and run each test file in its own module (#132)
+
 ## [0.7.0] - 2026-11-03
 
 ### Bug Fixes
