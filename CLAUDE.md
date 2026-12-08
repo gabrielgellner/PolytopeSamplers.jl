@@ -54,6 +54,11 @@ use is sampling the interaction strengths of food webs consistent with an equili
 - `src/volume.jl`: `volume`, multiphase Monte Carlo with cooling balls (schedule adapted from
   volesti), each ratio from coordinate hit-and-run chains on polytope ∩ ball run to a Monte
   Carlo standard error, giving a standard error of the log volume.
+- `src/overlap.jl`: `intersect` of two polytopes and `retained_fraction`, the share of the
+  volume that each step of added constraints keeps: exact for redundant, empty and
+  lower-dimensional steps (linear programs), otherwise multiphase Monte Carlo that lowers
+  each added inequality through thresholds, re-warming each body, with the ratio routine of
+  `volume.jl`.
 - `src/diagnostics.jl`: `diagnostics`, ESS, R̂, means, standard deviations and their Monte
   Carlo standard errors per coordinate via MCMCDiagnosticTools.
 - `ext/PolytopeSamplersMCMCChainsExt.jl`: `bundle_samples` for `chain_type =

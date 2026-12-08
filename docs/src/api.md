@@ -10,6 +10,7 @@ CurrentModule = PolytopeSamplers
 Polytope
 isfeasible
 Base.isempty(::Polytope)
+Base.intersect(::Polytope, ::Polytope)
 warmup
 Warmup
 ranges
@@ -31,6 +32,7 @@ sample_until_converged
 mmcs
 diagnostics
 volume
+retained_fraction
 ```
 
 ## Samplers

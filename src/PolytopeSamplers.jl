@@ -45,4 +45,7 @@ export mmcs, sample_until_converged
 include("volume.jl")
 export volume
 
+include("overlap.jl")
+export retained_fraction
+
 end
