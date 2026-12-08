@@ -91,10 +91,16 @@ function AbstractMCMC.getstats(c::BarrierState)
     return (; lp = c.logp, is_accept = c.last_accepted, acceptance_rate = c.accepted / max(c.proposed, 1))
 end
 
+# The variance `D` of the proposal `z + √D U⁻¹ ξ` (polytopewalk's `r²/k` and `r²/√(km)`)
+proposal_variance(method::DikinWalk, k, m) = method.r^2 / k
+proposal_variance(method::VaidyaWalk, k, m) = method.r^2 / sqrt(k * m)
+
+state_density(c::BarrierState) = c.density
+
 function barrier_state(method::BarrierWalk, w::Warmup, density)
     k = size(w.transform, 2)
     m = length(w.h)
-    D = method isa DikinWalk ? method.r^2 / k : method.r^2 / sqrt(k * m)
+    D = proposal_variance(method, k, m)
     return BarrierState(
         method, w, density, 0.0, zeros(k), copy(w.center), zeros(k), copy(w.h), zeros(m), zeros(k), zeros(k),
         zeros(m, k), zeros(k, k), zeros(m), zeros(k, m), zeros(k, k), zeros(k, k), 0.0, sqrt(D), false,

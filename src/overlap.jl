@@ -93,11 +93,11 @@ function retained_fraction(
         optimizer = HiGHS.Optimizer, kwargs...,
     )
     check_run_args(; error, nchains, n, max_n)
-    cuts = map(s -> step_rows(s, nvars(P)), steps)
+    rows = map(s -> step_rows(s, nvars(P)), steps)
     # Throws when P is empty or unbounded; every later body is a subset of P
     build(K) = warmup(rng, K; atol, optimizer, kwargs...)
     w = build(P)
-    m = length(cuts)
+    m = length(rows)
     fraction, log_fraction, log_stderr = fill(NaN, m), fill(NaN, m), fill(NaN, m)
     status = fill(:skipped, m)
     phases = zeros(Int, m)
@@ -105,7 +105,7 @@ function retained_fraction(
     converged = true
     K = P
     alive = true
-    for (i, (A, b, C, d)) in enumerate(cuts)
+    for (i, (A, b, C, d)) in enumerate(rows)
         prev = K
         K = add_rows(K, A, b, C, d)
         push!(polytopes, K)
@@ -126,12 +126,13 @@ function retained_fraction(
         # The warmup of the polytope serves the next step while the polytope is unchanged
         status[i] == :redundant || (w = nothing)
     end
-    kept = findlast(!=(:skipped), status)
+    last_done = findlast(!=(:skipped), status)
     cumulative = zeros(m)
     cumulative_log_stderr = zeros(m)
-    if kept !== nothing
-        cumulative[1:kept] .= exp.(cumsum(log_fraction[1:kept]))
-        cumulative_log_stderr[1:kept] .= sqrt.(cumsum(abs2.(log_stderr[1:kept])))
+    if last_done !== nothing
+        done = 1:last_done
+        cumulative[done] .= exp.(cumsum(log_fraction[done]))
+        cumulative_log_stderr[done] .= sqrt.(cumsum(abs2.(log_stderr[done])))
     end
     converged || @warn "retained_fraction: some ratios did not reach their error after $max_n points per chain"
     return (;

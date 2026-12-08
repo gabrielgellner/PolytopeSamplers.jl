@@ -159,10 +159,15 @@ function chain_state(::ACHR, ::Target)
     throw(ArgumentError("ACHR samples only the uniform distribution"))
 end
 
+# The points in `z` whose mean is the chain's center: ACHR's warmup points, which it also
+# draws its directions toward, and the extreme points of the warmup, if any, for the others
+direction_points(::ACHR, w) = extreme_zpoints(w)
+direction_points(::AbstractHitAndRun, w) = w.zpoints
+
 function HitAndRunState(method::AbstractHitAndRun, w::Warmup, density)
     k = size(w.transform, 2)
     m = length(w.h)
-    zpoints = method isa ACHR ? extreme_zpoints(w) : w.zpoints
+    zpoints = direction_points(method, w)
     center = isempty(zpoints) ? zeros(k) : vec(mean(zpoints; dims = 2))
     return HitAndRunState(
         method, w, density, zeros(length(w.center)), NaN, zeros(k), copy(w.center), zeros(k), copy(w.h),
@@ -390,11 +395,12 @@ function start_state(method::PolytopeSampler, model, rng::AbstractRNG)
     state = chain_state(method, model)
     k = length(state.z)
     if k > 0 && !isempty(w.h)
-        density = hasfield(typeof(state), :density) ? state.density : nothing
+        density = state_density(state)
         r = max(minimum(w.h), 0.0)
         for _ in 1:START_TRIES
-            u = randn(rng, k)
-            state.z .= u .* (r * rand(rng)^(1 / k) / norm(u))
+            randn!(rng, state.z)
+            u = norm(state.z)
+            state.z .*= r * rand(rng)^(1 / k) / u
             positive_start(density, state.z) && break
         end
     end
@@ -403,10 +409,18 @@ end
 
 const START_TRIES = 100
 
+# The log density of a chain state, `nothing` for the uniform distribution and for samplers
+# without densities
+state_density(c) = nothing
+state_density(c::HitAndRunState) = c.density
+
 # Only hit-and-run draws the truncated normal on an infinite chord; the other samplers need a
 # bounded polytope
+samples_unbounded(::PolytopeSampler) = false
+samples_unbounded(::AbstractHitAndRun) = true
+
 function check_unbounded_method(method, w::Warmup)
-    w.bounded || method isa AbstractHitAndRun ||
+    w.bounded || samples_unbounded(method) ||
         throw(ArgumentError("$method needs a bounded polytope; use HitAndRun or CoordinateHitAndRun for a Gaussian target on an unbounded polyhedron"))
     return
 end
@@ -423,9 +437,10 @@ function start_state(method::PolytopeSampler, model, x::AbstractVector{<:Real})
 end
 
 # AbstractMCMC interface. Every state keeps the current point in `x`, which `getparams`
-# returns, and `getstats` returns the statistics of its last step; a transition holds both. The first step starts from `initial_params` when given, otherwise
-# from a random point of the largest ball around the warmup center, so that the chains of an
-# ensemble start apart, as R̂ assumes.
+# returns, and `getstats` returns the statistics of its last step; a transition holds both.
+# The first step starts from `initial_params` when given, otherwise from a random point of the
+# largest ball around the warmup center, so that the chains of an ensemble start apart, as R̂
+# assumes.
 const SamplingModel = Union{Warmup, Target}
 
 # A point of a chain with the statistics of the step that reached it, what `sample` collects

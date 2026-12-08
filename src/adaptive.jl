@@ -54,18 +54,18 @@ function sample_until_converged(
     draws = [zeros(nv, 0) for _ in 1:nchains]
     total, head, rec, kept = 0, 1, 1, n
     while true
-        Threads.@threads for j in 1:nchains
-            draws[j] = extend_chain(rngs[j], states[j], draws[j], head, total, kept, rec * thinning)
+        # `let`, so that the threaded closure captures constants instead of boxed variables
+        let draws = draws, head = head, total = total, kept = kept, step = rec * thinning
+            Threads.@threads for j in 1:nchains
+                draws[j] = extend_chain(rngs[j], states[j], draws[j], head, total, kept, step)
+            end
         end
         total, head = 2kept, kept + 1
         d = diagnostics(draws; multivariate)
         mixed = d.max_rhat < max_rhat &&
             (!multivariate || d.multivariate_rhat < max_rhat + d.multivariate_rhat_iid - 1)
         converged = all(isnan, d.ess) || (d.min_ess >= target_ess && mixed)
-        result = (;
-            chains = draws, diagnostics = d, n = kept, thinning = rec * thinning, converged,
-            fixed = fixed_coordinates(geometry(model)),
-        )
+        result = (; chains = draws, diagnostics = d, n = kept, thinning = rec * thinning, converged)
         done = converged || kept * rec >= max_n
         if !done
             # Halve the stored records while there are too many per effective sample
@@ -87,7 +87,7 @@ function sample_until_converged(
         end
         if done
             converged || @warn "chains have not converged after $(result.n) points per chain" d.min_ess d.max_rhat
-            return result
+            return (; result..., fixed = fixed_coordinates(geometry(model)))
         end
     end
     return

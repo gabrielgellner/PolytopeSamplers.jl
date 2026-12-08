@@ -45,17 +45,17 @@ function diagnostics(
     )
     isempty(chains) && throw(ArgumentError("no chains given"))
     allequal(size, chains) || throw(DimensionMismatch("chains must all have the same size"))
-    nvars, ndraws = size(first(chains))
+    ncoords, ndraws = size(first(chains))
     # MCMCDiagnosticTools gives NaN for split chains of 4 points or fewer, which would read
     # as constant coordinates
     ndraws >= 10 || throw(ArgumentError("chains need at least 10 points, got $ndraws"))
-    ess, bulk, rhat, means, stds, mcse_mean, mcse_std = (Vector{Float64}(undef, nvars) for _ in 1:7)
+    ess, bulk, rhat, means, stds, mcse_mean, mcse_std = (Vector{Float64}(undef, ncoords) for _ in 1:7)
     # MCMCDiagnosticTools takes draws × chains × parameters; a block of coordinates at a
     # time keeps the copy small
-    width = clamp(DIAGNOSTICS_BLOCK ÷ (ndraws * length(chains)), 1, nvars)
+    width = clamp(DIAGNOSTICS_BLOCK ÷ (ndraws * length(chains)), 1, ncoords)
     x = Array{Float64}(undef, ndraws, length(chains), width)
-    for first in 1:width:nvars
-        cols = first:min(first + width - 1, nvars)
+    for first in 1:width:ncoords
+        cols = first:min(first + width - 1, ncoords)
         xb = view(x, :, :, 1:length(cols))
         for (j, X) in enumerate(chains)
             transpose!(view(xb, :, j, :), view(X, cols, :))

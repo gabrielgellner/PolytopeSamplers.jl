@@ -103,6 +103,8 @@ volume(model::Union{Warmup, Polytope}; kwargs...) = volume(default_rng(), model;
 const BALL_SHARE_LOW = 0.1
 const BALL_SHARE_HIGH = 0.15
 const BALL_PILOT = 1200
+# Uniform points of a ball tested at a time, by one product with `G`
+const BALL_BATCH = 256
 
 # log of the volume of the k-dimensional ball of radius ρ, π^(k/2) ρ^k / Γ(k/2 + 1)
 function log_ball_volume(k, ρ)
@@ -133,8 +135,6 @@ function ball_hits(rng, w, ρ, points)
     end
     return hits
 end
-
-const BALL_BATCH = 256
 
 # The share of `points` uniform points of the ball of radius ρ that lie in the polytope
 ball_share_sample(rng, w, ρ, points) = ball_hits(rng, w, ρ, points) / points
@@ -250,12 +250,15 @@ function body_ratio(chains, next; target, n, max_n)
     f = [Float64[] for _ in 1:nchains]
     kept = n
     while true
-        Threads.@threads for j in 1:nchains
-            c = chains[j]
-            for _ in (length(d[j]) + 1):(2kept)
-                inside = sweep!(c, next)
-                push!(d[j], monitor(c))
-                push!(f[j], inside / length(c.z))
+        # `let`, so that the threaded closure captures a constant instead of the boxed `kept`
+        let kept = kept
+            Threads.@threads for j in 1:nchains
+                c = chains[j]
+                for _ in (length(d[j]) + 1):(2kept)
+                    inside = sweep!(c, next)
+                    push!(d[j], monitor(c))
+                    push!(f[j], inside / length(c.z))
+                end
             end
         end
         x = Array{Float64}(undef, kept, nchains, 1)
