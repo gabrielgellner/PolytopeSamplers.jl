@@ -104,8 +104,8 @@ end
 # Adapted from volesti, include/random_walks/uniform_accelerated_billiard_walk.hpp (commit
 # 064e18c, LGPL-3.0; Copyright (c) 2012-2024 Vissarion Fisikopoulos, 2018-2024 Apostolos
 # Chalkis), `parameters_burnin` with the `10 + log k` walks of 10 steps that mmcs.hpp uses:
-# `2√k r`, raised on an unrounded warmup to the largest distance between the center and the
-# ends of the walks. Unlike volesti, the burn-in is repeated with the new length until it
+# `2√k r`, raised on an unrounded warmup to the largest distance between any two of the
+# center and the ends of the walks. Unlike volesti, the burn-in is repeated with the new length until it
 # grows by less than 10%: one round from `2√k r` reached 11 on the box [0, 100] × [0, 1]⁹,
 # and the rounds reached about 100, which raised the effective samples per second 7 times.
 # Rounded polytopes keep `2√k r`, which mixed faster than longer lengths on the cube and
