@@ -16,6 +16,18 @@ Warmup
 ranges
 ```
 
+## Linear inverse models
+
+```@docs
+LIM
+LIM.read
+LIM.Model
+LIM.FormatError
+LIM.variable
+LIM.nflows
+Polytope(::LIM.Model)
+```
+
 ## Targets
 
 ```@docs

@@ -20,6 +20,9 @@ using Statistics: mean, quantile, std
 include("polytope.jl")
 export Polytope, isfeasible
 
+include("lim.jl")
+export LIM
+
 include("rounding.jl")
 include("warmup.jl")
 export ranges, warmup
