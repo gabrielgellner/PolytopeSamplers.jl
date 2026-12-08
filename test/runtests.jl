@@ -31,4 +31,5 @@ AbstractMCMC.setprogress!(false)
     include("crhmc.jl")
     include("density.jl")
     include("volume.jl")
+    include("overlap.jl")
 end

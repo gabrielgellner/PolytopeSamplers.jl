@@ -80,7 +80,7 @@ function volume(
     ratios = Float64[]
     converged = true
     for i in 1:(length(radii) - 1)
-        r, se, ok = body_ratio(pilots[i], radii[i + 1]; target, n, max_n)
+        r, se, ok = body_ratio(pilots[i], radii[i + 1]^2; target, n, max_n)
         r > 0 || throw(ErrorException("volume: no point of phase $i fell in the next ball after $max_n points per chain; raise max_n"))
         push!(ratios, r)
         log_volume -= log(r)
@@ -233,10 +233,12 @@ function pilot_distances(rng, w, ρ, r_in, nchains)
     return chains, vec(d)
 end
 
-# The share of `K ∩ B(ρ)` inside `B(ρ_next)`, from `chains` on `K ∩ B(ρ)` lengthened until R̂
-# of the distance from the center is below 1.01 and the relative Monte Carlo standard error of
-# the share is at most `target`; returns the share, its standard error and whether it converged
-function body_ratio(chains, ρ_next; target, n, max_n)
+# The share of the body of `chains` inside the next body, given by `next` (`ρ_next²` for
+# chains on `K ∩ B(ρ)`, or the threshold of a halfspace for `CutChain`s), from the chains
+# lengthened until R̂ of `monitor` (the distance from the center, or the cut's linear form)
+# is below 1.01 and the relative Monte Carlo standard error of the share is at most
+# `target`; returns the share, its standard error and whether it converged
+function body_ratio(chains, next; target, n, max_n)
     nchains = length(chains)
     d = [Float64[] for _ in 1:nchains]
     f = [Float64[] for _ in 1:nchains]
@@ -245,8 +247,8 @@ function body_ratio(chains, ρ_next; target, n, max_n)
         Threads.@threads for j in 1:nchains
             c = chains[j]
             for _ in (length(d[j]) + 1):(2kept)
-                inside = sweep!(c, ρ_next^2)
-                push!(d[j], sqrt(c.norm2))
+                inside = sweep!(c, next)
+                push!(d[j], monitor(c))
                 push!(f[j], inside / length(c.z))
             end
         end
@@ -283,6 +285,8 @@ mutable struct BallChain
     norm2::Float64 # |z|²
     sweeps::Int
 end
+
+monitor(c::BallChain) = sqrt(c.norm2)
 
 function BallChain(rng, w::Warmup, ρ, r_in)
     z = ball_point!(rng, zeros(size(w.G, 2)), r_in)
