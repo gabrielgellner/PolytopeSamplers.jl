@@ -320,13 +320,35 @@ function warmup(
         center, T, G, h = slice
         points = zeros(n, 0)
     end
-    if rounding === :ellipsoid
-        round_polytope!(center, T, G, h; optimizer)
-    elseif rounding === :barrier
-        round_polytope!(center, T, G, h; optimizer, ellipsoid = :barrier)
-    elseif rounding === :samples
-        round_by_samples!(rng, S, center, T, G, h; optimizer)
-    end
+    round!(Val(rounding), rng, S, center, T, G, h, optimizer)
+    check_warmup!(S, center, T, G, h, optimizer)
+    zpoints = isempty(T) ? zeros(0, size(points, 2)) : T \ (points .- center)
+    # Ellipsoid rounding maps its last ellipsoid, which lies in the polytope, to the unit ball
+    # around `z = 0`, so the ball of radius `minimum(h)` around the center is near the largest.
+    # A Chebyshev program on the dense rounded `G` took 45 s of a 160 s warmup on a
+    # 3060-dimensional food web, for a radius of 1.0012 against 1.000 (#119).
+    radius = isempty(T) ? 0.0 :
+        rounding in (:ellipsoid, :barrier) ? max(minimum(h), 0.0) :
+        last(chebyshev_center(G, h, optimizer))
+    rounding === :none || wide_warning(T ./ c, radius)
+    return Warmup(
+        P, points ./ c, center ./ c, T ./ c, G, h, zpoints, radius, rounding !== :none;
+        removed, optimizer,
+    )
+end
+
+warmup(P::Polytope; kwargs...) = warmup(default_rng(), P; kwargs...)
+
+# Round `{z : G z ≤ h}` in place by the method `rounding` of `warmup`
+round!(::Val{:ellipsoid}, rng, S, center, T, G, h, optimizer) = round_polytope!(center, T, G, h; optimizer)
+round!(::Val{:barrier}, rng, S, center, T, G, h, optimizer) =
+    round_polytope!(center, T, G, h; optimizer, ellipsoid = :barrier)
+round!(::Val{:samples}, rng, S, center, T, G, h, optimizer) = round_by_samples!(rng, S, center, T, G, h; optimizer)
+round!(::Val{:none}, rng, S, center, T, G, h, optimizer) = nothing
+
+# The checks of a warmup of the scaled polytope `S` before it is returned, moving a center
+# that rounding left on a facet back inside
+function check_warmup!(S, center, T, G, h, optimizer)
     # volesti rejects an interior point with NaN or Inf (hpolytope.h), and PolyRound a map
     # that collapses a direction (api.py:132-134); either would make every sample wrong
     all(isfinite, center) && all(isfinite, T) && all(isfinite, G) && all(isfinite, h) ||
@@ -346,22 +368,8 @@ function warmup(
     if violation > THIN_TOL * max(1.0, norm(center, Inf))
         throw(ErrorException("warmup: the center violates a constraint of the polytope by $(violation); try a smaller atol or a different optimizer"))
     end
-    zpoints = isempty(T) ? zeros(0, size(points, 2)) : T \ (points .- center)
-    # Ellipsoid rounding maps its last ellipsoid, which lies in the polytope, to the unit ball
-    # around `z = 0`, so the ball of radius `minimum(h)` around the center is near the largest.
-    # A Chebyshev program on the dense rounded `G` took 45 s of a 160 s warmup on a
-    # 3060-dimensional food web, for a radius of 1.0012 against 1.000 (#119).
-    radius = isempty(T) ? 0.0 :
-        rounding in (:ellipsoid, :barrier) ? max(minimum(h), 0.0) :
-        last(chebyshev_center(G, h, optimizer))
-    rounding === :none || wide_warning(T ./ c, radius)
-    return Warmup(
-        P, points ./ c, center ./ c, T ./ c, G, h, zpoints, radius, rounding !== :none;
-        removed, optimizer,
-    )
+    return center
 end
-
-warmup(P::Polytope; kwargs...) = warmup(default_rng(), P; kwargs...)
 
 # The distinct extreme points of each coordinate, one per column, from `2n` linear programs.
 # A program that stops with a status other than optimal or unbounded is solved once more on
@@ -508,7 +516,7 @@ function remove_redundant(P::Polytope, optimizer; chunks::Integer = Threads.nthr
     append!(candidates, ((:row, i) for i in eachindex(b)))
     # An empty run still checks that the polytope is not empty
     runs = isempty(candidates) ? [candidates] :
-        collect(Iterators.partition(candidates, cld(length(candidates), max(chunks, 1))))
+        [collect(r) for r in Iterators.partition(candidates, cld(length(candidates), max(chunks, 1)))]
     tasks = map(run -> Threads.@spawn(prune_run(P, A, b, optimizer, run, ())), runs)
     removed = reduce(vcat, fetched.(tasks); init = Tuple{Symbol, Int}[])
     if length(runs) > 1 && !isempty(removed)
@@ -632,6 +640,8 @@ end
 # noise would otherwise pass for width.
 function extreme_slice(P::Polytope, optimizer, atol, c = ones(nvars(P)))
     points = scaled_coordinate_extremes(P, optimizer)
+    # A model of its own: continuing from the last basis of the coordinate programs changes
+    # which optimal vertex degenerate slack programs return, and with it the warmup
     s = LPState(P, optimizer)
     points = [points slack_points(s, P, optimizer, points, atol, c)]
     center = vec(mean(points; dims = 2))
@@ -745,31 +755,38 @@ end
 # `clamp = false` (when `center` need not be inside).
 function reduced_constraints(P::Polytope, center, T; clamp::Bool = true)
     k = size(T, 2)
-    rows = Vector{Float64}[]
-    rhs = Float64[]
     # a row constant on the slice is dropped, but one violated there leaves the slice empty
     tol = THIN_TOL * max(1.0, norm(center, Inf))
-    function add!(g, s, scale)
-        r = norm(g)
-        if r > ROW_TOL * scale
-            push!(rows, g ./ r)
-            push!(rhs, (clamp ? max(s, 0.0) : s) / r)
-        elseif !clamp && s < -tol * scale
-            throw(ArgumentError("the polytope is empty: its equalities violate a bound or inequality"))
-        end
-        return
-    end
+    # Every row at once, in the order upper and lower bound of each coordinate, then the
+    # inequalities: `A T` is one matrix product, where a product `Tᵀ a` per row took 178 ms
+    # against 28 ms at k = 300 (#130)
+    bounds = Tuple{Int, Float64}[] # coordinate and sign of each bound row
     for i in 1:nvars(P)
-        g = T[i, :]
-        isfinite(P.upper[i]) && add!(g, P.upper[i] - center[i], 1.0)
-        isfinite(P.lower[i]) && add!(-g, center[i] - P.lower[i], 1.0)
+        isfinite(P.upper[i]) && push!(bounds, (i, 1.0))
+        isfinite(P.lower[i]) && push!(bounds, (i, -1.0))
     end
-    for i in eachindex(P.b)
-        a = P.A[i, :]
-        add!(T' * a, P.b[i] - dot(a, center), norm(a))
+    nb = length(bounds)
+    G = Matrix{Float64}(undef, nb + length(P.b), k)
+    s = Vector{Float64}(undef, nb + length(P.b))
+    scale = ones(nb + length(P.b))
+    for (r, (i, σ)) in enumerate(bounds)
+        G[r, :] .= σ .* view(T, i, :)
+        s[r] = σ > 0 ? P.upper[i] - center[i] : center[i] - P.lower[i]
     end
-    G = isempty(rows) ? zeros(0, k) : permutedims(reduce(hcat, rows))
-    return G, rhs
+    if !isempty(P.b)
+        mul!(view(G, (nb + 1):size(G, 1), :), P.A, T)
+        s[(nb + 1):end] .= P.b .- P.A * center
+        scale[(nb + 1):end] .= P.anorms
+    end
+    r = row_norms(G)
+    keep = r .> ROW_TOL .* scale
+    for i in findall(.!keep)
+        !clamp && s[i] < -tol * scale[i] &&
+            throw(ArgumentError("the polytope is empty: its equalities violate a bound or inequality"))
+    end
+    G = G[keep, :] ./ r[keep]
+    h = (clamp ? max.(s[keep], 0.0) : s[keep]) ./ r[keep]
+    return G, h
 end
 
 # The equalities `C * x .== d` with the coordinates whose range is within `atol` and the
