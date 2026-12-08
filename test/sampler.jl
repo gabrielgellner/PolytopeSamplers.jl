@@ -24,18 +24,14 @@ function pentagon_moments(rng, n)
     return vec(mean(Y; dims = 2)), vec(var(Y; dims = 2))
 end
 
-const methods = (
-    HitAndRun(), ACHR(), CoordinateHitAndRun(), CoordinateHitAndRun(scan = :random), BilliardWalk(),
-    DikinWalk(), VaidyaWalk(), CRHMC(),
-)
 
 # The Metropolis-filtered barrier walks need far longer chains for the fixed tolerances of
 # the uniformity tests below; test/correctness.jl checks them against their own Monte Carlo
 # standard errors
-const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
+const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), ALL_METHODS)
 
 @testset "sample" begin
-    @testset "output shape ($m)" for m in methods
+    @testset "output shape ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         @test size(sample(Xoshiro(1), w, m, 7)) == (2, 7)
         @test size(sample(w, m, 1)) == (2, 1)
@@ -46,7 +42,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test_throws ArgumentError sample(Xoshiro(1), w, m, 10; discard_initial = -1)
     end
 
-    @testset "reproducible from a seeded rng ($m)" for m in methods
+    @testset "reproducible from a seeded rng ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         X = sample(Xoshiro(3), w, m, 100)
         @test sample(Xoshiro(3), w, m, 100) == X
@@ -57,7 +53,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test any(x -> x != w.center, eachcol(X))
     end
 
-    @testset "chain starts ($m)" for m in methods
+    @testset "chain starts ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         x0 = [3.0, 4.0]
         c = PolytopeSamplers.start_state(m, w, x0)
@@ -79,7 +75,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test allunique(firsts)
     end
 
-    @testset "initial_state is copied ($m)" for m in methods
+    @testset "initial_state is copied ($m)" for m in ALL_METHODS
         # Chains continue from a copy of initial_state, so the state passed stays as it was
         # and one state passed to every chain of an ensemble gives each its own (#69). The
         # copy shares the read-only matrices and copies the buffers a step writes
@@ -111,7 +107,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         end
     end
 
-    @testset "chain starts on a slice ($m)" for m in methods
+    @testset "chain starts on a slice ($m)" for m in ALL_METHODS
         # x₁ + x₂ = 1 in the unit square, with x₃ fixed at 0.5
         P = Polytope([0.0, 0.0, 0.5], [1.0, 1.0, 0.5]; C = [1.0 1.0 0.0], d = [1.0])
         w = warmup(P)
@@ -120,7 +116,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test_throws ArgumentError sample(Xoshiro(1), w, m, 5; initial_params = [0.3, 0.7, 0.4])
     end
 
-    @testset "MCMCChains output ($m)" for m in methods
+    @testset "MCMCChains output ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         X = sample(Xoshiro(1), w, m, 20; discard_initial = 3, thinning = 2)
         c = sample(Xoshiro(1), w, m, 20; discard_initial = 3, thinning = 2, chain_type = Chains)
@@ -137,7 +133,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test_throws DimensionMismatch sample(Xoshiro(1), w, m, 5; chain_type = Chains, param_names = ["a"])
     end
 
-    @testset "getstats ($m)" for m in methods
+    @testset "getstats ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         c = PolytopeSamplers.start_state(m, w, [3.0, 4.0])
         rng = Xoshiro(1)
@@ -155,7 +151,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         m isa Union{HitAndRun, ACHR, CoordinateHitAndRun} && @test isempty(last(stats))
     end
 
-    @testset "getparams ($m)" for m in methods
+    @testset "getparams ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         t, c = AbstractMCMC.step(Xoshiro(1), w, m; initial_params = [3.0, 4.0])
         @test AbstractMCMC.getparams(c) == t.x
@@ -164,14 +160,14 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         @test t.stats == AbstractMCMC.getstats(c)
     end
 
-    @testset "discard_initial and thinning ($m)" for m in methods
+    @testset "discard_initial and thinning ($m)" for m in ALL_METHODS
         w = warmup(pentagon)
         long = sample(Xoshiro(5), w, m, 30)
         @test sample(Xoshiro(5), w, m, 10; discard_initial = 5) == long[:, 6:15]
         @test sample(Xoshiro(5), w, m, 10; thinning = 3) == long[:, 1:3:28]
     end
 
-    @testset "every point is feasible ($m)" for m in methods
+    @testset "every point is feasible ($m)" for m in ALL_METHODS
         # The pentagon lifted to three variables with x3 = 6 - x1, x3 ≥ 1 and x2 fixed in a
         # second copy, so every kind of constraint is active
         P = Polytope(
@@ -217,12 +213,12 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         end
     end
 
-    @testset "a single point ($m)" for m in methods
+    @testset "a single point ($m)" for m in ALL_METHODS
         X = sample(Xoshiro(1), Polytope([0.2, 0.7], [0.2, 0.7]), m, 5)
         @test all(==([0.2, 0.7]), eachcol(X))
     end
 
-    @testset "unrounded warmup ($m)" for m in methods
+    @testset "unrounded warmup ($m)" for m in ALL_METHODS
         w = warmup(pentagon; rounding = false)
         X = sample(Xoshiro(1), w, m, 2000)
         @test all(x -> x in pentagon, eachcol(X))
@@ -292,7 +288,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
     end
 
     # CRHMC keeps slacks with its cached metric, which may be at the last proposal
-    @testset "slacks updated in place match recomputed slacks ($m)" for m in filter(m -> !(m isa CRHMC), methods)
+    @testset "slacks updated in place match recomputed slacks ($m)" for m in filter(m -> !(m isa CRHMC), ALL_METHODS)
         w = warmup(pentagon)
         c = PolytopeSamplers.chain_state(m, w)
         rng = Xoshiro(4)
@@ -302,7 +298,7 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         end
     end
 
-    @testset "steps are type stable and allocation free ($m)" for m in methods
+    @testset "steps are type stable and allocation free ($m)" for m in ALL_METHODS
         c = PolytopeSamplers.chain_state(m, warmup(pentagon))
         rng = Xoshiro(1)
         @test_opt PolytopeSamplers.step!(rng, c)

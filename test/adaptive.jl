@@ -3,13 +3,8 @@ using PolytopeSamplers: PolytopeSamplers, ACHR, BilliardWalk, CoordinateHitAndRu
 using LinearAlgebra: svdvals
 using Random: Xoshiro
 
-# Means within five and standard deviations within six Monte Carlo standard errors
-function moments_match(d, μ, σ)
-    return all(@. abs(d.mean - μ) < 5 * d.mcse_mean) && all(@. abs(d.std - σ) < 6 * d.mcse_std)
-end
-
-skinny = Polytope([-100.0; fill(-1.0, 9)], [100.0; fill(1.0, 9)])
-simplex20 = Polytope(zeros(20), ones(20); C = ones(1, 20), d = [1.0])
+const skinny = Polytope([-100.0; fill(-1.0, 9)], [100.0; fill(1.0, 9)])
+const simplex20 = Polytope(zeros(20), ones(20); C = ones(1, 20), d = [1.0])
 
 @testset "warmup without extreme points" begin
     @testset "Chebyshev center" begin

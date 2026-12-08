@@ -23,18 +23,9 @@ using Random: Xoshiro, randn
 using Statistics: mean
 using Test: @test, @testset
 
+include("helpers.jl")
+
 AbstractMCMC.setprogress!(false)
-
-const all_methods = (
-    HitAndRun(), ACHR(), CoordinateHitAndRun(), CoordinateHitAndRun(scan = :random), BilliardWalk(),
-    DikinWalk(), VaidyaWalk(), CRHMC(),
-)
-
-# Every mean within five Monte Carlo standard errors of the truth, every standard deviation
-# within six (see test/correctness.jl)
-function moments_match(d, μ, σ)
-    return all(@. abs(d.mean - μ) < 5 * d.mcse_mean) && all(@. abs(d.std - σ) < 6 * d.mcse_std)
-end
 
 function report(label, d, seconds)
     @printf(
@@ -83,7 +74,7 @@ function starts(m, w, fraction)
     end
 end
 
-simplex(n) = Polytope(zeros(n), ones(n); C = ones(1, n), d = [1.0])
+simplex_eq(n) = Polytope(zeros(n), ones(n); C = ones(1, n), d = [1.0])
 # Marginals of the uniform distribution on {x ≥ 0, sum(x) = 1} in n variables: Beta(1, n - 1)
 simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
 
@@ -91,9 +82,9 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
     @testset "diagnostics flag chains started near the corners" begin
         # Chains start 90% of the way to four vertices of the 49-dimensional simplex. Short
         # runs must show R̂ > 1.05; any run with R̂ < 1.01 must have correct moments.
-        w = warmup(simplex(50); extremes = true)
+        w = warmup(simplex_eq(50); extremes = true)
         println("Overdispersed starts on the 49-dimensional simplex")
-        for m in all_methods
+        for m in ALL_METHODS
             reached = false
             for n in (100, 1_000, 10_000)
                 d, t = run_chains(w, m, n; initial_state = starts(m, w, 0.9))
@@ -111,7 +102,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
     @testset "coordinate hit-and-run cannot leave a vertex" begin
         # At a vertex of the simplex no coordinate axis points into the polytope, so every
         # coordinate chord has length zero; R̂ shows the chains are stuck
-        w = warmup(simplex(20); extremes = true)
+        w = warmup(simplex_eq(20); extremes = true)
         d, t = run_chains(w, CoordinateHitAndRun(), 1_000; initial_state = starts(CoordinateHitAndRun(), w, 1.0))
         println("CHRR started at vertices of the 19-dimensional simplex")
         report("CoordinateHitAndRun(), n = 1000", d, t)
@@ -127,7 +118,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         slopes = Dict{String, Float64}()
         for m in (CoordinateHitAndRun(), HitAndRun(), BilliardWalk(), DikinWalk(), VaidyaWalk())
             cost = map(dims) do k
-                w = warmup(simplex(k + 1))
+                w = warmup(simplex_eq(k + 1))
                 d, _ = run_chains(w, m, 4_000; seed = k, discard_initial = 2_000)
                 per_step = 4 * 4_000 / d.min_ess
                 m isa CoordinateHitAndRun ? per_step * k : per_step
@@ -142,7 +133,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test slopes["BilliardWalk()"] < 0.7
     end
 
-    @testset "aspect ratio 10^6 ($m)" for m in all_methods
+    @testset "aspect ratio 10^6 ($m)" for m in ALL_METHODS
         sides = 10.0 .^ range(-3, 3; length = 20)
         w = warmup(Polytope(zeros(20), sides))
         d, n, t = run_to_convergence(w, m)
@@ -151,7 +142,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test moments_match(d, sides ./ 2, sides ./ sqrt(12))
     end
 
-    @testset "redundant and duplicate constraints ($m)" for m in all_methods
+    @testset "redundant and duplicate constraints ($m)" for m in ALL_METHODS
         # The cube [-1, 1]^10 with 500 random halfspaces that do not cut it and each facet
         # repeated three times. The samplers see every row with `prune = false`; pruning
         # leaves one copy of each of the 20 facets
@@ -169,7 +160,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test moments_match(d, zeros(10), fill(sqrt(1 / 3), 10))
     end
 
-    @testset "implicit equalities and fixed coordinates ($m)" for m in all_methods
+    @testset "implicit equalities and fixed coordinates ($m)" for m in ALL_METHODS
         # 30 variables: x1..x10 free in [0, 1]; x11..x20 tied to x1..x10 by pairs of
         # inequalities; x21..x30 fixed by their bounds
         n = 30
@@ -196,7 +187,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test all(isnan, d.ess[21:30])
     end
 
-    @testset "cross-polytope ($m)" for m in all_methods
+    @testset "cross-polytope ($m)" for m in ALL_METHODS
         # |x1| + ... + |x8| ≤ 1, 256 facets; E[x_i^2] = 2 / ((d + 1)(d + 2))
         dim = 8
         A = [((j >> (i - 1)) & 1 == 1 ? 1.0 : -1.0) for j in 0:(2^dim - 1), i in 1:dim]
@@ -208,7 +199,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test moments_match(d, zeros(dim), fill(sqrt(2 / ((dim + 1) * (dim + 2))), dim))
     end
 
-    @testset "Birkhoff polytope B_4 ($m)" for m in all_methods
+    @testset "Birkhoff polytope B_4 ($m)" for m in ALL_METHODS
         # Doubly stochastic 4 × 4 matrices: 16 variables, 8 equalities of rank 7. By
         # symmetry every entry has mean 1/4 and the same standard deviation.
         C = zeros(8, 16)
@@ -227,7 +218,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
         @test moments_match(d, fill(0.25, 16), fill(σ, 16))
     end
 
-    @testset "samples stay inside the polytope ($m)" for m in all_methods
+    @testset "samples stay inside the polytope ($m)" for m in ALL_METHODS
         # 100 000 steps each on a simplex, a box of aspect ratio 10^6, the cross-polytope and
         # a pentagon: no inequality is violated by more than 1e-12 relative to its scale,
         # equalities hold to 1e-13, and no billiard trajectory is abandoned
@@ -238,7 +229,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
             b = ones(2^dim),
         )
         polytopes = [
-            simplex(50), Polytope(zeros(20), 10.0 .^ range(-3, 3; length = 20)), cross,
+            simplex_eq(50), Polytope(zeros(20), 10.0 .^ range(-3, 3; length = 20)), cross,
             Polytope([0.0, 0.0], [5.5, 5.5]; A = [3 / 2 -1; 1 1; -2 -1], b = [5.0, 10.0, -3.0]),
         ]
         worst_inequality = 0.0
@@ -275,7 +266,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
     end
 
     @testset "200-dimensional simplex" begin
-        t = @elapsed w = warmup(simplex(201))
+        t = @elapsed w = warmup(simplex_eq(201))
         @printf("200-dimensional simplex: warmup and rounding %.1f s\n", t)
         d, t = run_chains(w, BilliardWalk(), 2_000; discard_initial = 200)
         report("BilliardWalk()", d, t)
@@ -301,7 +292,7 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
             ("box with sides 1e-3 to 1e3", Polytope(zeros(20), sides), sides ./ 2, sides ./ sqrt(12)),
             ("cross-polytope, 256 facets", cross, zeros(dim), fill(sqrt(2 / ((dim + 1) * (dim + 2))), dim)),
             ("Birkhoff B_4", Polytope(zeros(16), ones(16); C, d = ones(8)), fill(0.25, 16), nothing),
-            ("200-dimensional simplex", simplex(201), fill(1 / 201, 201), fill(simplex_std(201), 201)),
+            ("200-dimensional simplex", simplex_eq(201), fill(1 / 201, 201), fill(simplex_std(201), 201)),
         ]
         println("mmcs")
         # On the 200-dimensional simplex, seed 1 gives a largest |z| of the 201 standard

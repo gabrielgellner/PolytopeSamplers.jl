@@ -1,7 +1,7 @@
 using PolytopeSamplers: PolytopeSamplers, Polytope, isfeasible, retained_fraction, warmup
 using Random: Xoshiro
 
-simplex(n) = Polytope(zeros(n), ones(n); A = ones(1, n), b = [1.0])
+simplex_ineq(n) = Polytope(zeros(n), ones(n); A = ones(1, n), b = [1.0])
 
 @testset "overlap" begin
     @testset "intersect" begin
@@ -24,7 +24,7 @@ simplex(n) = Polytope(zeros(n), ones(n); A = ones(1, n), b = [1.0])
     cases = [
         ("square half", Polytope(zeros(2), ones(2)), (([1.0, 1.0], 1.0),), log(0.5)),
         ("cube corner", Polytope(zeros(10), ones(10)), ((ones(10), 1.0),), -sum(log, 1:10)),
-        ("simplex vertex", simplex(8), (([-1.0; zeros(7)], -0.5),), 8 * log(0.5)),
+        ("simplex vertex", simplex_ineq(8), (([-1.0; zeros(7)], -0.5),), 8 * log(0.5)),
         ("shifted cube", Polytope(zeros(6), ones(6)), (Polytope(fill(0.3, 6), fill(1.3, 6)),), 6 * log(0.7)),
         # the simplex slice x ≥ 0, Σx = 1 with every coordinate at most 1/2 keeps a quarter
         (
