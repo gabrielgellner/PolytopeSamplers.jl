@@ -21,15 +21,18 @@ end
         Aqua.test_all(PolytopeSamplers)
     end
     @testset "ExplicitImports" begin
-        # HiGHS documents `HiGHS.Optimizer` as its JuMP entry point, and AbstractMCMC
-        # documents `step`, `bundle_samples`, `getparams`, `getstats` and its abstract types as
-        # the interface for samplers, but neither declares them `public`
+        # HiGHS documents `HiGHS.Optimizer` as its JuMP entry point, MathOptInterface
+        # documents `MOI.set` and `MOI.RawOptimizerAttribute` for solver options, and
+        # AbstractMCMC documents `step`, `bundle_samples`, `getparams`, `getstats` and its
+        # abstract types as the interface for samplers, but none declares them `public`
         test_explicit_imports(
             PolytopeSamplers;
             all_explicit_imports_are_public = (;
                 ignore = (:AbstractMCMCEnsemble, :AbstractModel, :AbstractSampler),
             ),
-            all_qualified_accesses_are_public = (; ignore = (:Optimizer, :step, :bundle_samples, :getparams, :getstats)),
+            all_qualified_accesses_are_public = (;
+                ignore = (:Optimizer, :RawOptimizerAttribute, :set, :step, :bundle_samples, :getparams, :getstats),
+            ),
         )
     end
     @testset "$file" for file in (

@@ -9,7 +9,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
 ## Layout
 
 - `src/polytope.jl`: `Polytope` (`lower .<= x .<= upper`, `A * x .<= b`, `C * x .== d`),
-  `isfeasible`, `isempty`, and the JuMP model of a polytope.
+  `isfeasible`, `isempty`, the JuMP model of a polytope, and `solve!`, which every linear
+  program goes through: for HiGHS it solves again without presolve after INFEASIBLE_OR_UNBOUNDED
+  and by a cold primal simplex after an optimum it does not certify feasible (#150).
 - `src/lim.jl`: the `LIM` submodule, which reads linear inverse models in the text format
   of the R package LIM into `LIM.Model` (limSolve's `E x = F`, `G x ≥ H`, rows in
   `LIM::Setup`'s order) for `Polytope(m)`. It follows LIM 1.4.7.2's reading rules, found by

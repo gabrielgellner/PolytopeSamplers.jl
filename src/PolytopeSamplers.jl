@@ -4,13 +4,13 @@ using AbstractMCMC: AbstractMCMC, AbstractMCMCEnsemble, AbstractModel, AbstractS
     MCMCDistributed, MCMCSerial, MCMCThreads, sample
 using HiGHS: HiGHS
 using LogDensityProblems: LogDensityProblems, LogDensityOrder
-using JuMP: @constraint, @objective, @variable, DUAL_INFEASIBLE, INFEASIBLE,
+using JuMP: @constraint, @objective, @variable, DUAL_INFEASIBLE, FEASIBLE_POINT, INFEASIBLE,
     INFEASIBLE_OR_UNBOUNDED,
-    MAX_SENSE, MIN_SENSE, Model,
-    delete, delete_lower_bound, delete_upper_bound, is_solved_and_feasible, optimize!,
-    set_attribute, set_lower_bound, set_normalized_rhs, set_silent, set_time_limit_sec, set_upper_bound,
+    MAX_SENSE, MIN_SENSE, MOI, Model, OPTIMAL,
+    backend, delete, delete_lower_bound, delete_upper_bound, get_attribute, is_solved_and_feasible, optimize!,
+    primal_status, set_attribute, set_lower_bound, set_normalized_rhs, set_silent, set_time_limit_sec, set_upper_bound,
     solver_name,
-    termination_status, time_limit_sec, value
+    termination_status, time_limit_sec, unsafe_backend, value
 using LinearAlgebra: Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, transpose!
 using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!
