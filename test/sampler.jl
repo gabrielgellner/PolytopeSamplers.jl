@@ -169,6 +169,19 @@ const fast_methods = filter(m -> !(m isa Union{DikinWalk, VaidyaWalk}), methods)
         long = sample(Xoshiro(5), w, m, 30)
         @test sample(Xoshiro(5), w, m, 10; discard_initial = 5) == long[:, 6:15]
         @test sample(Xoshiro(5), w, m, 10; thinning = 3) == long[:, 1:3:28]
+        @test sample(Xoshiro(5), w, m, 5; discard_initial = 4, thinning = 3) == long[:, 5:3:17]
+        # The steps skip thrown-away points themselves, except for a chain continued from a
+        # state or with num_warmup, which AbstractMCMC's loop thins; both give the same points
+        # (#134)
+        _, state = AbstractMCMC.step(Xoshiro(6), w, m)
+        cont = sample(Xoshiro(5), w, m, 20; initial_state = state)
+        @test sample(Xoshiro(5), w, m, 5; initial_state = state, discard_initial = 2, thinning = 3) == cont[:, 3:3:15]
+        @test sample(Xoshiro(5), w, m, 8; num_warmup = 4, thinning = 2) == long[:, 5:2:19]
+        ensemble = sample(Xoshiro(5), w, m, MCMCSerial(), 4, 2; discard_initial = 3, thinning = 2)
+        @test ensemble == sample(Xoshiro(5), w, m, MCMCSerial(), 10, 2) .|> (X -> X[:, 4:2:10])
+        chain = sample(Xoshiro(5), w, m, 10; discard_initial = 5, thinning = 2, chain_type = Chains)
+        @test range(chain) == 6:2:24
+        @test Array(chain)[:, 1:2] == permutedims(sample(Xoshiro(5), w, m, 10; discard_initial = 5, thinning = 2))
     end
 
     @testset "every point is feasible ($m)" for m in methods

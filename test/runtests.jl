@@ -23,6 +23,7 @@ AbstractMCMC.setprogress!(false)
         )
     end
     include("polytope.jl")
+    include("lim.jl")
     include("warmup.jl")
     include("sampler.jl")
     include("diagnostics.jl")

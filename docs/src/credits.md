@@ -52,6 +52,12 @@ the metadata.
 - Smith, R. L. (1984). Efficient Monte Carlo procedures for generating points uniformly
   distributed over bounded regions. Operations Research 32, 1296–1308.
   [doi:10.1287/opre.32.6.1296](https://doi.org/10.1287/opre.32.6.1296)
+- Van den Meersche, K., Soetaert, K. & van Oevelen, D. (2009). xsample(): an R function for
+  sampling linear inverse problems. Journal of Statistical Software, Code Snippets 30(1),
+  1–15.
+- van Oevelen, D., van den Meersche, K., Meysman, F. J. R., Soetaert, K., Middelburg, J. J.
+  & Vézina, A. F. (2010). Quantifying food web flows using linear inverse models.
+  Ecosystems 13, 32–45. [doi:10.1007/s10021-009-9297-6](https://doi.org/10.1007/s10021-009-9297-6)
 - Vehtari, A., Gelman, A., Simpson, D., Carpenter, B. & Bürkner, P.-C. (2021).
   Rank-normalization, folding, and localization: an improved R̂ for assessing convergence
   of MCMC. Bayesian Analysis 16, 667–718.
