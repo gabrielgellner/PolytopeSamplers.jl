@@ -118,33 +118,46 @@ function add_random_optima(w::Warmup, Z)
     k = size(w.transform, 2)
     S, c = scaled_polytope(w.polytope)
     s = LPState(S, w.cache.optimizer)
-    to_z(p) = w.transform \ (p ./ c .- w.center)
+    # One pivoted QR factor serves every point, as `w.transform \ v` would factor it each time
+    # (94 ms per point at k = 1100)
+    F = qr(w.transform, ColumnNorm())
+    # The distinct points, kept in order, so that adding one costs O(k) instead of a copy and
+    # rehash of the whole matrix
+    points = unique([Z[:, j] for j in axes(Z, 2)])
+    seen = Set(points)
+    function add!(p)
+        zp = F \ (p ./ c .- w.center)
+        zp in seen || (push!(seen, zp); push!(points, zp))
+        return
+    end
     rng = Xoshiro(WARMUP_POINTS_SEED)
     tries = 0
-    while size(Z, 2) < 2k && tries < k
+    while length(points) < 2k && tries < k
         tries += 1
         r = rand(rng, nvars(S)) .- 0.5
         for sense in (MAX_SENSE, MIN_SENSE)
             p = extreme_point!(s, S, w.cache.optimizer, sense, x -> sum(r[j] * x[j] for j in eachindex(r)))
-            p isa Vector{Float64} && (Z = unique([Z to_z(p)]; dims = 2))
+            p isa Vector{Float64} && add!(p)
         end
     end
     # On a degenerate polytope random objectives keep reaching the same vertices: on the food
     # web of #33 they took the span from 238 to 245 of 257 directions. Each direction the
     # points still miss is reached by minimizing and maximizing along it, as
     # `keep_wide_directions` measures directions in `warmup`.
-    F = svd(Z .- vec(mean(Z; dims = 2)); full = true)
-    missing = F.U[:, (count(>(sqrt(eps()) * F.S[1]), F.S) + 1):end]
-    Tp = isempty(missing) ? w.transform' : pinv(w.transform)
+    Z = isempty(points) ? Z[:, 1:0] : stack(points)
+    U = svd(Z .- vec(mean(Z; dims = 2)); full = true)
+    missing = U.U[:, (count(>(sqrt(eps()) * U.S[1]), U.S) + 1):end]
+    isempty(missing) && return Z
+    Tp = pinv(w.transform)
     for v in eachcol(missing)
         # `vᵀz` as a function of `x̄ = c .* x`, with `z = T⁺ (x - center)`
         d = (Tp' * v) ./ c
         for sense in (MAX_SENSE, MIN_SENSE)
             p = extreme_point!(s, S, w.cache.optimizer, sense, x -> sum(d[j] * x[j] for j in eachindex(d) if d[j] != 0))
-            p isa Vector{Float64} && (Z = [Z to_z(p)])
+            p isa Vector{Float64} && add!(p)
         end
     end
-    return unique(Z; dims = 2)
+    return stack(points)
 end
 
 const WARMUP_POINTS_SEED = 0x41434852
