@@ -327,7 +327,7 @@ function warmup(
     # Without room for a ball of radius `atol` the polytope may have further equalities, which
     # only the extreme points find. A ball of radius `r` in `x̄` is at least `r / maximum(c)`
     # wide in `x` in every direction.
-    slice = extremes ? nothing : chebyshev_slice(Q, optimizer, atol, atol * maximum(c))
+    slice = extremes ? nothing : chebyshev_slice(Q, optimizer, atol, c)
     if slice === nothing
         points, center, T = extreme_slice(Q, optimizer, atol, c)
         G, h = reduced_constraints(Q, center, T)
@@ -678,12 +678,17 @@ function extreme_slice(P::Polytope, optimizer, atol, c = ones(nvars(P)))
 end
 
 # The slice of `C * x .== d` and the fixed coordinates, centered on the largest ball inside
-# the polytope in that slice, from one linear program. When the ball has radius below `ratol`
-# (default `atol`), the inequalities that hold with equality over the polytope are found by
+# the polytope in that slice, from one linear program. When the ball has radius below
+# `atol * maximum(scales)`, with `scales` the column scales `c` of `warmup`, the polytope may
+# be thinner than `atol` in `x`: the inequalities that hold with equality over it are found by
 # one more program (`implicit_equalities`), the slice is restricted to them, and the ball is
-# found again. Returns `nothing` when it is still that small, as the polytope is then thin in
-# some direction, which only the extreme points measure against `atol`.
-function chebyshev_slice(P::Polytope, optimizer, atol, ratol = atol)
+# found again. Returns `nothing` when the ball is still that small, as the polytope is then
+# thin in some direction, which only the extreme points measure against `atol`. Also returns
+# `nothing` when one of those rows has a slack wider than `atol` in `x` somewhere:
+# `implicit_equalities` compares slacks with the solver's accuracy in `x̄`, without the
+# column scales, and can split a slab's width between its two rows (#157).
+function chebyshev_slice(P::Polytope, optimizer, atol, scales = ones(nvars(P)))
+    ratol = atol * maximum(scales)
     n = nvars(P)
     fixed = findall(P.lower .== P.upper)
     C, d = unit_rows(P.C, P.d, P.cnorms)
@@ -697,6 +702,7 @@ function chebyshev_slice(P::Polytope, optimizer, atol, ratol = atol)
     if r <= ratol
         tight = implicit_equalities(G, h, optimizer)
         isempty(tight) && return nothing
+        all_thin(G, h, T, tight, optimizer, atol, scales) || return nothing
         Ge, he = independent_rows(G[tight, :], h[tight]; atol)
         x0 = x0 .+ T * (pinv(Ge) * he)
         T = T * nullspace(Ge)
@@ -743,6 +749,25 @@ function implicit_equalities(G, h, optimizer)
     solve!(model)
     is_solved_and_feasible(model) || lp_error(model, "implicit-equality")
     return findall(<(0.5), value.(t))
+end
+
+# Whether every row `i in rows` of `G z ≤ h` (unit-norm rows of the slice `x̄ = x0 + T z`,
+# with orthonormal `T`) has a largest slack over the polytope below `atol` in units of `x`,
+# one linear program per row. The row's normal in `x̄` is the unit vector `u = T Gᵢᵀ`, so its
+# slack is a width of `x` along `c .* u` divided by `‖c .* u‖`, as in `extreme_slice`.
+function all_thin(G, h, T, rows, optimizer, atol, c)
+    model = lp(optimizer)
+    z = @variable(model, [1:size(G, 2)])
+    @constraint(model, G * z .<= h)
+    for i in rows
+        f = linear_expression(G[i, :], z)
+        @objective(model, MIN_SENSE, f)
+        solve!(model)
+        is_solved_and_feasible(model) || lp_error(model, "implicit-equality width")
+        slack = h[i] - value(f)
+        isthin(slack, norm(c .* (T * G[i, :])), atol) || return false
+    end
+    return true
 end
 
 # Whether `{z : G z ≤ h}` (nonempty) is bounded: no direction `d ≠ 0` has `G d ≤ 0`. That
