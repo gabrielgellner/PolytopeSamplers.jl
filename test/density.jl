@@ -1,5 +1,5 @@
 using PolytopeSamplers: PolytopeSamplers, ACHR, BilliardWalk, CRHMC, CoordinateHitAndRun,
-    DikinWalk, ExponentialTarget, GaussianTarget, HitAndRun, MCMCSerial, Polytope, Target, VaidyaWalk,
+    DikinWalk, ExponentialTarget, GaussianTarget, HitAndRun, LeastSquaresTarget, MCMCSerial, Polytope, Target, VaidyaWalk,
     diagnostics, sample, sample_until_converged, warmup
 using AllocCheck: check_allocs
 using Distributions: Gamma, Normal, ccdf, cdf, pdf, truncated
@@ -319,6 +319,35 @@ end
             @test r.converged
             @test moments_match(r.diagnostics, @.(1 / c - coth(c)), @.(sqrt(1 / c^2 - csch(c)^2)))
         end
+    end
+
+    @testset "LeastSquaresTarget on a box ($m)" for m in (HitAndRun(), CoordinateHitAndRun())
+        # x₁ + x₂ + x₃ ≈ 1 and x₁ - x₂ ≈ 0.2 on the unit cube: a singular precision, with
+        # moments from 8 million importance-weighted uniform points. Over 50 seeds of 4 chains
+        # of 2000 steps the z-scores of the means and standard deviations had root mean square
+        # 0.91-1.05 and none above 3.4
+        box = warmup(Xoshiro(1), Polytope(zeros(3), ones(3)))
+        t = LeastSquaresTarget(box, [1.0 1 1; 1 -1 0], [1.0, 0.2]; sd = [0.05, 0.1])
+        U = rand(Xoshiro(9), 3, 8_000_000)
+        r1 = vec(sum(U; dims = 1)) .- 1
+        r2 = U[1, :] .- U[2, :] .- 0.2
+        wts = @. exp(-(r1 / 0.05)^2 / 2 - (r2 / 0.1)^2 / 2)
+        wts ./= sum(wts)
+        μ = U * wts
+        σ = sqrt.((U .^ 2) * wts .- μ .^ 2)
+        for seed in 1:3
+            d = diagnostics(sample(Xoshiro(seed), t, m, MCMCSerial(), 2000, 4; progress = false))
+            @test moments_match(d, μ, σ)
+        end
+    end
+
+    @testset "LeastSquaresTarget arguments" begin
+        box = Polytope(zeros(2), ones(2))
+        @test LeastSquaresTarget(box, [1.0, 1.0], 1.0).logdensity.Q == ones(2, 2)
+        @test_throws DimensionMismatch LeastSquaresTarget(box, ones(1, 3), [1.0])
+        @test_throws DimensionMismatch LeastSquaresTarget(box, ones(1, 2), [1.0]; sd = [1.0, 2.0])
+        @test_throws ArgumentError LeastSquaresTarget(box, ones(1, 2), [1.0]; sd = 0)
+        @test_throws ArgumentError LeastSquaresTarget(box, [NaN 1.0], [1.0])
     end
 
     @testset "exact and slice draws agree on a slice ($m)" for m in (HitAndRun(), CoordinateHitAndRun())

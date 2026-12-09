@@ -36,6 +36,7 @@ Polytope(::LIM.Model)
 Target
 GaussianTarget
 ExponentialTarget
+LeastSquaresTarget
 ```
 
 ## Sampling

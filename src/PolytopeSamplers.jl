@@ -31,7 +31,7 @@ export ranges, warmup
 public Warmup, dimension
 
 include("density.jl")
-export ExponentialTarget, GaussianTarget, Target
+export ExponentialTarget, GaussianTarget, LeastSquaresTarget, Target
 
 include("sampler.jl")
 include("billiard.jl")
