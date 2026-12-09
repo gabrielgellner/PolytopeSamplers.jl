@@ -59,45 +59,10 @@ square between 0.86 and 1.09, and 47 to 49 of the 50 estimates were within two s
 errors. The mean z-score was between -0.03 and 0.23: the logarithm of a ratio estimate is
 biased by about half its squared relative error, small next to the standard error.
 
-## Overlap and added constraints
+## Overlap of polytopes
 
-[`retained_fraction`](@ref) gives the share of a polytope's volume that added constraints
-keep, as a ratio of volumes with a standard error of its logarithm. Each step is a pair
-`(A, b)` of inequalities `A * x .<= b`, or a whole [`Polytope`](@ref); the steps nest, so
-a sequence of biological constraints gives the share each one keeps of what the ones before
-it left. In the unit cube, `x₁ ≤ 1/2` keeps half, and `Σx ≤ 1/2` then keeps
-`(1/2)³ / 3! / (1/2)` of that:
-
-```@example volume
-cube = Polytope(zeros(3), ones(3))
-r = retained_fraction(Xoshiro(3), cube, ([1.0, 0, 0], 0.5), (ones(3), 0.5))
-r.fraction, r.log_stderr, r.status, [0.5, 0.5^3 / 6 / 0.5]
-```
-
-For two polytopes `P` and `Q` over the same variables, `retained_fraction(P, Q)` is the
-share of `P` inside `Q`, and `intersect(P, Q)` is the polytope of their common points, to
-sample or pass to [`volume`](@ref). Steps that keep everything, nothing, or only a face are
-found by linear programs and reported exactly:
-
-```@example volume
-Q = Polytope(fill(0.5, 3), fill(1.5, 3))
-far = Polytope(fill(2.0, 3), fill(3.0, 3))
-retained_fraction(Xoshiro(4), cube, Q).fraction,
-    retained_fraction(cube, Polytope(fill(-1.0, 3), fill(2.0, 3))).status,
-    retained_fraction(cube, far).status,
-    isempty(intersect(cube, far))
-```
-
-A step that keeps a small share costs a few more phases: each inequality is lowered from
-its maximum over the polytope to its right side through thresholds that each keep about a
-quarter of the last body, so a share `f` takes about `log(f) / log(1/4)` phases. The cube
-corner `Σx ≤ 1` of the 10-dimensional cube, `1 / 10!` of its volume, took 6 phases and
-0.1 s. Each phase runs its own [`warmup`](@ref) of the body it samples, so that a thin cap
-near a vertex is rounded before its chains run; pass `rounding = :barrier` to make these
-warmups cheaper on large polytopes. Over 50 seeds on five cases (a square cut in half, the
-cube corner, an 8-dimensional simplex vertex, two shifted 6-dimensional cubes, and three
-nested steps in 4 dimensions), the z-scores of the log fraction had root mean square
-between 0.92 and 1.15.
+[Overlap and added constraints](@ref) measures the share of a polytope's volume that added
+constraints keep, and the overlap of two polytopes, with the ratio estimates of this page.
 
 ## Food webs
 
