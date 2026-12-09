@@ -1,3 +1,12 @@
+# The arguments shared by `volume`, `retained_fraction` and `sample_until_converged`
+function check_run_args(; error = nothing, nchains, n, max_n)
+    error === nothing || error > 0 || throw(ArgumentError("error must be positive, got $error"))
+    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
+    n >= 10 || throw(ArgumentError("n must be at least 10 for ESS and R̂, got $n"))
+    max_n >= n || throw(ArgumentError("max_n must be at least n"))
+    return
+end
+
 """
     sample_until_converged([rng], w::Warmup, method = BilliardWalk(); target_ess = 1000,
                            max_rhat = 1.01, nchains = 4, n = 1000, max_n = 1_000_000,

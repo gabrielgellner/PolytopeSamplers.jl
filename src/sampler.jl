@@ -170,7 +170,8 @@ function HitAndRunState(method::AbstractHitAndRun, w::Warmup, density)
     k = dimension(w)
     m = length(w.h)
     zpoints = direction_points(method, w)
-    center = isempty(zpoints) ? zeros(k) : vec(mean(zpoints; dims = 2))
+    # Only ACHR's directions use the center
+    center = method isa ACHR && !isempty(zpoints) ? vec(mean(zpoints; dims = 2)) : zeros(k)
     return HitAndRunState(
         method, w, density, zeros(length(w.center)), NaN, zeros(k), copy(w.center), zeros(k), copy(w.h),
         zeros(m), center, zpoints, size(zpoints, 2), 0, 1, 0, 0,

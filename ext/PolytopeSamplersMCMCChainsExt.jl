@@ -15,6 +15,7 @@ function AbstractMCMC.bundle_samples(
         inner_discard_initial::Integer = discard_initial, inner_thinning::Integer = thinning,
         kwargs...,
     )
+    isempty(samples) && throw(ArgumentError("no samples to bundle"))
     n = length(state.x)
     names = something(param_names, ["x[$i]" for i in 1:n])
     length(names) == n ||

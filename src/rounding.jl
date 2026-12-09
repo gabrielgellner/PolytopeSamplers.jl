@@ -484,11 +484,12 @@ end
 function billiard_chain!(rng, Z, columns, start, method, w, burnin)
     state = chain_state(method, w)
     state.z .= start
+    # `advance!` moves `z` without computing `x`, which only `z` is needed from
     for _ in 1:burnin
-        step!(rng, state)
+        advance!(rng, state)
     end
     for j in columns
-        step!(rng, state)
+        advance!(rng, state)
         Z[:, j] = state.z
     end
     start .= state.z
