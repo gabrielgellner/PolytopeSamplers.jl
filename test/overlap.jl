@@ -85,6 +85,11 @@ simplex_ineq(n) = Polytope(zeros(n), ones(n); A = ones(1, n), b = [1.0])
         wedge = Polytope([0.0, -1], [1.0, 1]; A = [-1.0e-6 1; -1.0e-6 -1], b = [0.0, 0])
         r = retained_fraction(Xoshiro(3), wedge, ([1.0, 0.0], 0.0005))
         @test only(r.status) == :lower_dimensional && only(r.fraction) == 0
+        # A cap too thin for any chain point: a fraction of 1 with the rule-of-three error,
+        # which was 0 before #155
+        r = retained_fraction(Xoshiro(2), cube, ([1.0, 0, 0], 1 - 1.0e-6))
+        @test only(r.status) == :partial && only(r.fraction) == 1
+        @test 0 < only(r.log_stderr) < 0.01
         # An equality that P already satisfies is redundant
         slice = Polytope(zeros(3), ones(3); C = ones(1, 3), d = [1.0])
         @test only(retained_fraction(slice, Polytope(zeros(3), ones(3); C = fill(2.0, 1, 3), d = [2.0])).status) == :redundant
