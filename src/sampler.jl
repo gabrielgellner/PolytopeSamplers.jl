@@ -162,7 +162,11 @@ function chain_state(::ACHR, ::Target)
 end
 
 # The points in `z` whose mean is the chain's center: ACHR's warmup points, which it also
-# draws its directions toward, and the extreme points of the warmup, if any, for the others
+# draws its directions toward, and the extreme points of the warmup, if any, for the others.
+# COBRA's createHRWarmup.m moves each warmup point to `0.33 p + 0.67 c`, toward their mean
+# `c`. Directions are normalized, so this changes them only once the running center leaves
+# `c`; on the S = 15 web of `examples/foodweb_study.jl`, 3 seeds of 4 chains of 20 000 steps
+# gave a smallest ESS of 6 to 7 with and without it, so the points are used as they are (#168).
 direction_points(::ACHR, w) = extreme_zpoints(w)
 direction_points(::AbstractHitAndRun, w) = w.zpoints
 
