@@ -80,6 +80,11 @@ simplex_ineq(n) = Polytope(zeros(n), ones(n); A = ones(1, n), b = [1.0])
         @test only(r.status) == :lower_dimensional && only(r.fraction) == 0
         r = retained_fraction(cube, Polytope(zeros(3), ones(3); C = [1.0 1.0 0.0], d = [1.0]))
         @test only(r.status) == :lower_dimensional
+        # Caps of the thin wedge below x₁ = 0.004 are narrower than atol in x₂, so their warmups
+        # drop that direction; warmup threw on the empty ball radius before #158
+        wedge = Polytope([0.0, -1], [1.0, 1]; A = [-1.0e-6 1; -1.0e-6 -1], b = [0.0, 0])
+        r = retained_fraction(Xoshiro(3), wedge, ([1.0, 0.0], 0.0005))
+        @test only(r.status) == :lower_dimensional && only(r.fraction) == 0
         # An equality that P already satisfies is redundant
         slice = Polytope(zeros(3), ones(3); C = ones(1, 3), d = [1.0])
         @test only(retained_fraction(slice, Polytope(zeros(3), ones(3); C = fill(2.0, 1, 3), d = [2.0])).status) == :redundant
