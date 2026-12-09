@@ -402,9 +402,15 @@ function check_warmup!(S, center, T, G, h, optimizer)
     # that collapses a direction (api.py:132-134); either would make every sample wrong
     all(isfinite, center) && all(isfinite, T) && all(isfinite, G) && all(isfinite, h) ||
         error("warmup: the center or transform is not finite; the constraints may be too badly scaled for the solver")
-    # Columns of very different lengths are legitimate, so the rank ignores their lengths
-    size(T, 2) > 0 && rank(T ./ norm.(eachcol(T))') < size(T, 2) &&
-        error("warmup: the transform lost a direction of the polytope")
+    # Columns of very different lengths are legitimate, so the test ignores their lengths. A
+    # zero column, or a smallest singular value of the normalized columns below 1e-9 as in
+    # PolyRound, means a direction was lost; `rank`'s default tolerance, about 1e-15 here,
+    # passed nearly dependent columns (#165)
+    if size(T, 2) > 0
+        norms = norm.(eachcol(T))
+        (all(>(0), norms) && minimum(svdvals(T ./ norms')) > TRANSFORM_RANK_TOL) ||
+            error("warmup: the transform lost a direction of the polytope")
+    end
     # Chains start in the ball of radius `minimum(h)` around the center, so a center on a facet
     # would start every chain there; PolyRound moves it back inside (maximum_volume_ellipsoid.py)
     if size(T, 2) > 0 && minimum(h) <= 0
@@ -413,8 +419,11 @@ function check_warmup!(S, center, T, G, h, optimizer)
     end
     # Every sample keeps the center's values in the fixed directions, so a center outside the
     # polytope would put every sample outside; PolyRound and PolytopeSamplerMatlab also stop here
+    # The tolerance is that of the linear programs' points, LP_CHECK_TOL, as the center of the
+    # extreme points is their mean and may violate a row by as much as they do; it was
+    # THIN_TOL, 10 times smaller, so such a mean made warmup throw (#165)
     violation = constraint_violation(S, center)
-    if violation > THIN_TOL * max(1.0, norm(center, Inf))
+    if violation > LP_CHECK_TOL * max(1.0, norm(center, Inf))
         throw(ErrorException("warmup: the center violates a constraint of the polytope by $(violation); try a smaller atol or a different optimizer"))
     end
     return center
@@ -911,6 +920,10 @@ const THIN_TOL = 1.0e-8
 # The largest violation of the polytope accepted from a linear program's solution: 100 times
 # the feasibility tolerance of 1e-9 that `lp` sets for HiGHS, as PolyRound accepts 100 times
 const LP_CHECK_TOL = 1.0e-7
+
+# The smallest singular value of the transform with unit columns that `check_warmup!`
+# accepts, PolyRound's bound (api.py:132-134)
+const TRANSFORM_RANK_TOL = 1.0e-9
 
 # A constraint row whose norm on the slice is below this fraction of its norm in `x` is
 # constant on the slice
