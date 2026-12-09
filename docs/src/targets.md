@@ -62,6 +62,22 @@ the chord dominates its step. Both targets are LogDensityProblems objects with g
 Robert, C. P. (1995). Simulation of truncated normal variables. Statistics and Computing 5,
 121–125. <https://doi.org/10.1007/BF00143942>
 
+## Approximate equations
+
+Data that a model should fit only approximately, `A x ≈ B` with standard deviations `sd`,
+give the density `exp(-‖(A x - B) ./ sd‖² / 2)` of [`LeastSquaresTarget`](@ref), as the
+approximate equations of `limSolve::xsample`. With fewer rows than variables its precision
+is singular, a Gaussian likelihood in some directions and flat in the others, which a
+bounded polytope makes proper. Hit-and-run draws it exactly on chords. On the unit cube,
+with data saying the three variables sum to about 1:
+
+```@example targets
+box = Polytope(zeros(3), ones(3))
+t = LeastSquaresTarget(box, ones(1, 3), [1.0]; sd = 0.05)
+r = sample_until_converged(Xoshiro(3), t, CoordinateHitAndRun())
+r.diagnostics.mean, extrema(sum(reduce(hcat, r.chains); dims = 1))
+```
+
 ## Gaussians on unbounded polyhedra
 
 A Gaussian restricted to an unbounded polyhedron is still a proper distribution, and

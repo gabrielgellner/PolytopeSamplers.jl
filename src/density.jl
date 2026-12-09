@@ -231,6 +231,49 @@ end
 
 ExponentialTarget(P::Polytope, c; kwargs...) = ExponentialTarget(warmup(P; kwargs...), c)
 
+"""
+    LeastSquaresTarget(w::Warmup, A, B; sd = 1)
+    LeastSquaresTarget(P::Polytope, A, B; sd = 1, kwargs...)
+
+The distribution on the polytope with density proportional to
+`exp(-‖(A x - B) ./ sd‖² / 2)`: a [`Target`](@ref) for data that the model fits only
+approximately, `A x ≈ B` with standard deviations `sd` (a number or one per row), as the
+approximate equations of `limSolve::xsample`. It is a Gaussian likelihood whose precision
+`Aᵀ diag(sd)⁻² A` may be singular, as when `A` has fewer rows than the polytope has
+variables, so it needs a bounded polytope, where every such density is proper. Given a
+[`Polytope`](@ref), the other keyword arguments go to [`warmup`](@ref).
+
+On a chord the density is a truncated normal, or a truncated exponential or uniform where
+`A` does not vary along the chord, which [`HitAndRun`](@ref) and
+[`CoordinateHitAndRun`](@ref) draw exactly. limSolve can also sample the standard deviation
+of the equations; here it is fixed.
+
+# Examples
+```julia
+box = Polytope(zeros(3), ones(3))
+# the data say x₁ + x₂ + x₃ ≈ 1 with standard deviation 0.05
+t = LeastSquaresTarget(box, ones(1, 3), [1.0]; sd = 0.05)
+r = sample_until_converged(Xoshiro(1), t, CoordinateHitAndRun())
+```
+"""
+function LeastSquaresTarget(w::Warmup, A::AbstractVecOrMat{<:Real}, B::Union{Real, AbstractVector{<:Real}}; sd = 1.0)
+    n = nvars(w.polytope)
+    M = A isa AbstractVector ? reshape(A, 1, :) : A
+    v = B isa Real ? [B] : B
+    size(M) == (length(v), n) ||
+        throw(DimensionMismatch("A must be $(length(v))×$n to match B and the polytope, got $(size(M))"))
+    s = sd isa Real ? fill(Float64(sd), length(v)) : Vector{Float64}(sd)
+    length(s) == length(v) || throw(DimensionMismatch("sd has length $(length(s)), B has $(length(v))"))
+    all(x -> isfinite(x) && x > 0, s) || throw(ArgumentError("sd must be positive and finite"))
+    all(isfinite, M) && all(isfinite, v) || throw(ArgumentError("A and B must be finite"))
+    w.bounded || throw(ArgumentError("LeastSquaresTarget needs a bounded polytope"))
+    # -‖(A x - B) ./ sd‖² / 2 = -xᵀ Q x / 2 + (Aᵀ W² B)ᵀ x + constant, with W = diag(1 ./ sd)
+    WA = M ./ s
+    return Target(w, QuadraticLogDensity(WA' * WA, zeros(n), -(WA' * (v ./ s))))
+end
+
+LeastSquaresTarget(P::Polytope, A, B; sd = 1.0, kwargs...) = LeastSquaresTarget(warmup(P; kwargs...), A, B; sd)
+
 # The log density `-(x - μ)ᵀ Q (x - μ) / 2 - cᵀx`, which is quadratic along any line
 struct QuadraticLogDensity
     Q::Matrix{Float64}
