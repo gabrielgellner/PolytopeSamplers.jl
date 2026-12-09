@@ -391,7 +391,7 @@ end
 # START_TRIES times, until the density there is positive.
 function start_state(method::PolytopeSampler, model, rng::AbstractRNG)
     w = geometry(model)
-    check_unbounded_method(method, w)
+    check_unbounded_method(method, model)
     state = chain_state(method, model)
     k = length(state.z)
     if k > 0 && !isempty(w.h)
@@ -419,8 +419,14 @@ state_density(c::HitAndRunState) = c.density
 samples_unbounded(::PolytopeSampler) = false
 samples_unbounded(::AbstractHitAndRun) = true
 
-function check_unbounded_method(method, w::Warmup)
-    w.bounded || samples_unbounded(method) ||
+# The uniform distribution on an unbounded polyhedron is improper: hit-and-run would draw
+# uniformly on infinite chords and return NaN (#156)
+function check_unbounded_method(method, model)
+    w = geometry(model)
+    w.bounded && return
+    model isa Warmup &&
+        throw(ArgumentError("the warmup is of an unbounded polyhedron, on which the uniform distribution is improper; sample its GaussianTarget instead"))
+    samples_unbounded(method) ||
         throw(ArgumentError("$method needs a bounded polytope; use HitAndRun or CoordinateHitAndRun for a Gaussian target on an unbounded polyhedron"))
     return
 end
@@ -429,7 +435,7 @@ end
 # satisfies every equality that holds over the polytope, so it lies on `center + transform * z`.
 function start_state(method::PolytopeSampler, model, x::AbstractVector{<:Real})
     w = geometry(model)
-    check_unbounded_method(method, w)
+    check_unbounded_method(method, model)
     x in w.polytope || throw(ArgumentError("initial_params is outside the polytope"))
     state = chain_state(method, model)
     isempty(state.z) || (state.z .= w.transform \ (x .- w.center))

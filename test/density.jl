@@ -351,6 +351,11 @@ end
         for m in (BilliardWalk(), DikinWalk(), VaidyaWalk(), CRHMC())
             @test_throws ArgumentError sample(Xoshiro(1), t, m, 10; progress = false)
         end
+        # The uniform distribution on the warmup is improper; hit-and-run returned NaN (#156)
+        for m in (HitAndRun(), CoordinateHitAndRun(), BilliardWalk())
+            @test_throws "improper" sample(Xoshiro(1), t.warmup, m, 10; progress = false)
+            @test_throws "improper" sample(Xoshiro(1), t.warmup, m, 10; progress = false, initial_params = [2.0, 0.0])
+        end
         @test_throws ArgumentError ExponentialTarget(t.warmup, ones(2))
         @test_throws ArgumentError Target(t.warmup, x -> -sum(abs2, x))
         @test_throws ArgumentError PolytopeSamplers.volume(t.warmup)
