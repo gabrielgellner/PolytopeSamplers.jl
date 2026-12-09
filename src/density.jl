@@ -387,7 +387,11 @@ end
 # a truncated normal, a truncated exponential when the quadratic term is negligible on the
 # chord, and uniform when both are. When the mode `m = -b / a` lies far outside the chord,
 # `m + σ z` would lose the draw to cancellation, so a tail draw is measured from the nearer
-# end of the chord; hops instead falls back to a uniform draw when its draw leaves the chord
+# end of the chord; hops instead falls back to a uniform draw when its draw leaves the chord.
+# On an infinite chord the density must fall toward each infinite end. A precision that is
+# positive definite in exact arithmetic can round to `a ≤ 0` along a direction (condition
+# number above about 1e16); the draw then throws instead of returning an infinite `t`, as
+# hops throws on infinite limits (ChordStepDistributions.hpp, #164).
 function draw_quadratic(rng::AbstractRNG, a, b, tmin, tmax)
     L = tmax - tmin
     if a * L^2 > 1.0e-12
@@ -405,11 +409,15 @@ function draw_quadratic(rng::AbstractRNG, a, b, tmin, tmax)
     elseif abs(b) * L > 1.0e-12
         # inverse distribution function of the exponential with rate |b| from the end with
         # the larger density
+        isfinite(b > 0 ? tmin : tmax) || throw(DomainError(b, IMPROPER_CHORD))
         e = -log1p(rand(rng) * expm1(-abs(b) * L)) / abs(b)
-        return b > 0 ? tmin + e : tmax - e
+        return clamp(b > 0 ? tmin + e : tmax - e, tmin, tmax)
     end
+    isfinite(L) || throw(DomainError(a, IMPROPER_CHORD))
     return tmin + L * rand(rng)
 end
+
+const IMPROPER_CHORD = "the log density does not fall toward an infinite end of the chord; its precision is singular along the chord to rounding"
 
 # A standard normal draw restricted to `[α, β]`, by rejection from the proposals of Robert
 # (1995): a normal when the interval holds 0 and is wide, a uniform when it is narrow, and in
@@ -440,7 +448,9 @@ end
 function tail_offset(rng::AbstractRNG, α, w)
     root = sqrt(α^2 + 4)
     λ = (α + root) / 2
-    if w > 2 * sqrt(ℯ) / (α + root) * exp((α^2 - α * root) / 4)
+    # Robert's threshold; its exponent (α² - α √(α² + 4)) / 4 is -α / (α + √(α² + 4)), which
+    # does not cancel for large α
+    if w > 2 * sqrt(ℯ) / (α + root) * exp(-α / (α + root))
         δ = 2 / (α + root) # λ - α
         while true
             u = randexp(rng) / λ

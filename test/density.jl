@@ -200,6 +200,15 @@ end
             dist = b > 0 ? mean(z) : 1 - mean(z)
             @test abs(dist * abs(b) - 1) < 0.02
         end
+        # Infinite chords: an exponential that falls toward the infinite end is drawn; one
+        # that grows toward it, or a flat density, is improper and throws (#164)
+        z = [PolytopeSamplers.draw_quadratic(rng, 0.0, 2.0, 0.0, Inf) for _ in 1:100_000]
+        @test all(isfinite, z) && abs(mean(z) - 0.5) < 0.01
+        @test_throws DomainError PolytopeSamplers.draw_quadratic(rng, 0.0, 1.0, -Inf, 0.0)
+        @test_throws DomainError PolytopeSamplers.draw_quadratic(rng, 0.0, 0.0, 0.0, Inf)
+        @test_throws DomainError PolytopeSamplers.draw_quadratic(rng, -1.0, 0.0, -Inf, Inf)
+        # Exponential draws stay on the chord
+        @test all(t -> t <= 1, PolytopeSamplers.draw_quadratic(rng, 0.0, 1.0e-3, 0.0, 1.0) for _ in 1:100_000)
     end
 
     @testset "GaussianTarget and ExponentialTarget" begin
