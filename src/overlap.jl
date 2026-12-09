@@ -51,7 +51,10 @@ Each step has a `status`:
 - `:empty`: `Pᵢ` has no points, found by one linear program; the fraction is exactly 0.
 - `:lower_dimensional`: `Pᵢ` lies in a face or slice of `Pᵢ₋₁` (an added constraint reaches
   `Pᵢ₋₁` only within `atol` of its boundary, or an added equality cuts it), so `Pᵢ` has
-  volume 0 in the dimension of `Pᵢ₋₁` and the fraction is 0.
+  volume 0 in the dimension of `Pᵢ₋₁` and the fraction is 0. A step is also
+  lower-dimensional when one of the bodies its Monte Carlo phases sample, part of `Pᵢ₋₁`
+  that contains `Pᵢ`, is narrower than `atol` in some direction, so that its warmup drops
+  that direction.
 - `:partial`: the fraction is estimated, with a standard error.
 - `:skipped`: an earlier step left nothing; the fraction is `NaN`.
 
@@ -217,6 +220,7 @@ function step_fraction(rng, K, w, A, b, C, d, build; error, nchains, n, max_n, a
     status, cuts = classify_rows(K, A, b, C, d; atol, optimizer)
     status == :partial || return status, Tuple{Float64, Float64, Bool}[]
     schedule = cut_schedule(rng, K, w, cuts, build, nchains)
+    schedule === nothing && return :lower_dimensional, Tuple{Float64, Float64, Bool}[]
     target = error / sqrt(length(schedule))
     ratios = map(schedule) do (chains, next)
         r, se, ok = body_ratio(chains, next; target, n, max_n)
@@ -254,14 +258,20 @@ end
 # next. Each row lowers from `hi` to `β`; a phase on `body ∩ {a ⋅ x ≤ t}` sets the next
 # threshold from its chains' values of `a ⋅ x`. All phases come before any ratio, so that
 # the error splits over all of them. The warmup `w` of `K`, when given, serves the first.
+# Returns `nothing` when the warmup of a body has a lower dimension than that of `K`: the
+# body, and the polytope of the step inside it, are narrower than `atol` in some direction
+# (#158).
 function cut_schedule(rng, K, w, cuts, build, nchains)
     schedule = Tuple{Vector{CoordinateChain{CutTracker}}, Float64}[]
     body = K
+    k = nothing
     for (a, β, hi) in cuts
         t = hi
         for _ in 1:1000
             wt = t == hi && w !== nothing ? w : build(t == hi ? body : add_rows(body, a', t))
             w = nothing
+            k = something(k, dimension(wt))
+            dimension(wt) < k && return nothing
             chains, s = pilot_chains(rng, nchains, r -> CutChain(r, wt, a))
             next = mean(<=(β), s) >= CUT_SHARE_LOW ? β : max(quantile(s, CUT_SHARE), β)
             push!(schedule, (chains, next))
