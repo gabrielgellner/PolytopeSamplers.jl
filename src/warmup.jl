@@ -926,7 +926,7 @@ function keep_wide_directions(s::LPState, P::Polytope, optimizer, T, D, atol, c 
     kept = Vector{Float64}[]
     dropped = 0.0
     for (j, v) in enumerate(eachcol(D))
-        objective(x) = sum(v[i] * x[i] for i in eachindex(v) if v[i] != 0; init = 0.0)
+        objective(x) = linear_expression(v, x)
         ends = map((MIN_SENSE, MAX_SENSE)) do sense
             checked_point(extreme_point!(s, P, optimizer, sense, objective), "the width along direction $j")
         end
