@@ -1,5 +1,5 @@
 using JuMP: JuMP
-using PolytopeSamplers: PolytopeSamplers, Polytope, isfeasible
+using PolytopeSamplers: PolytopeSamplers, Polytope, isfeasible, least_distance
 
 @testset "Polytope" begin
     triangle = Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0], b = [1.0])
@@ -77,4 +77,24 @@ end
     # `solve!` leaves a certified optimum alone and keeps the settings
     PolytopeSamplers.solve!(model)
     @test JuMP.is_solved_and_feasible(model) && JuMP.get_attribute(model, "simplex_strategy") == 1
+end
+
+@testset "least_distance (#174)" begin
+    # Euclidean projection onto the simplex, in closed form (Held, Wolfe & Crowder 1974)
+    function project_simplex(y)
+        u = sort(y; rev = true)
+        c = cumsum(u)
+        ρ = findlast(j -> u[j] - (c[j] - 1) / j > 0, eachindex(u))
+        return max.(y .- (c[ρ] - 1) / ρ, 0)
+    end
+    P = Polytope(zeros(5), fill(Inf, 5); C = ones(1, 5), d = [1.0])
+    for y in ([0.9, 0.5, -0.2, 0.1, 0.3], [0.0, 0.0, 0.0, 0.0, 0.0], [3.0, -1.0, 2.0, 0.5, 0.0])
+        @test least_distance(P, y) ≈ project_simplex(y) atol = 1.0e-6
+    end
+    # The point of smallest norm of the triangle x₁ + x₂ ≥ 1 in the unit square
+    @test least_distance(Polytope(zeros(2), ones(2); A = [-1.0 -1.0], b = [-1.0])) ≈ [0.5, 0.5] atol = 1.0e-6
+    # Badly scaled rows: the projection of (1e4, 1e4) onto x₁ + 1e3 x₂ ≤ 1e3, x ≥ 0
+    @test least_distance(Polytope([0.0, 0.0], [1.0e4, 1.0e4]; A = [1.0 1.0e3], b = [1.0e3]), [1.0e4, 1.0e4]) ≈ [1.0e3, 0.0] atol = 1.0e-6
+    @test_throws ArgumentError least_distance(Polytope([0.0], [1.0]; A = ones(1, 1), b = [-1.0]))
+    @test_throws DimensionMismatch least_distance(P, zeros(2))
 end
