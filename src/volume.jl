@@ -211,15 +211,6 @@ function ball_schedule(rng, w, r_in, ρ_last, nchains)
     throw(ErrorException("volume: no ball schedule after 1000 phases"))
 end
 
-# The arguments shared by `volume`, `retained_fraction` and `sample_until_converged`
-function check_run_args(; error = nothing, nchains, n, max_n)
-    error === nothing || error > 0 || throw(ArgumentError("error must be positive, got $error"))
-    nchains >= 2 || throw(ArgumentError("nchains must be at least 2 for R̂, got $nchains"))
-    n >= 10 || throw(ArgumentError("n must be at least 10 for ESS and R̂, got $n"))
-    max_n >= n || throw(ArgumentError("max_n must be at least n"))
-    return
-end
-
 # `nchains` chains from `make(rng)`, each with its own generator seeded from `rng`, and the
 # values of `monitor` at BALL_PILOT of their points, after a burn-in of 100 sweeps
 function pilot_chains(rng, nchains, make)

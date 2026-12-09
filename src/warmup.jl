@@ -125,7 +125,8 @@ function extreme_zpoints(w::Warmup)
             Z = isempty(w.zpoints) ? w.transform \ (extreme_points(w) .- w.center) : w.zpoints
             cache.zpoints = add_random_optima(w, Z)
         end
-        cache.zpoints
+        # set above, so never `nothing` here
+        cache.zpoints::Matrix{Float64}
     end
 end
 
@@ -161,10 +162,10 @@ function add_random_optima(w::Warmup, Z)
     # `keep_wide_directions` measures directions in `warmup`.
     Z = isempty(points) ? Z[:, 1:0] : stack(points)
     U = svd(Z .- vec(mean(Z; dims = 2)); full = true)
-    missing = U.U[:, (count(>(sqrt(eps()) * U.S[1]), U.S) + 1):end]
-    isempty(missing) && return Z
+    unspanned = U.U[:, (count(>(sqrt(eps()) * U.S[1]), U.S) + 1):end]
+    isempty(unspanned) && return Z
     Tp = pinv(w.transform)
-    for v in eachcol(missing)
+    for v in eachcol(unspanned)
         # `vᵀz` as a function of `x̄ = c .* x`, with `z = T⁺ (x - center)`
         d = (Tp' * v) ./ c
         for sense in (MAX_SENSE, MIN_SENSE)
