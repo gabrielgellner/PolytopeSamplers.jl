@@ -4,10 +4,10 @@ using AbstractMCMC: AbstractMCMC, AbstractMCMCEnsemble, AbstractModel, AbstractS
     MCMCDistributed, MCMCSerial, MCMCThreads, sample
 using HiGHS: HiGHS
 using LogDensityProblems: LogDensityProblems, LogDensityOrder
-using JuMP: @constraint, @objective, @variable, DUAL_INFEASIBLE, FEASIBLE_POINT, INFEASIBLE,
+using JuMP: @constraint, @objective, @variable, AffExpr, DUAL_INFEASIBLE, FEASIBLE_POINT, INFEASIBLE,
     INFEASIBLE_OR_UNBOUNDED,
     MAX_SENSE, MIN_SENSE, MOI, Model, OPTIMAL,
-    backend, delete, delete_lower_bound, delete_upper_bound, get_attribute, is_solved_and_feasible, optimize!,
+    add_to_expression!, backend, delete, delete_lower_bound, delete_upper_bound, get_attribute, is_solved_and_feasible, optimize!,
     primal_status, set_attribute, set_lower_bound, set_normalized_rhs, set_silent, set_time_limit_sec, set_upper_bound,
     solver_name,
     termination_status, time_limit_sec, unsafe_backend, value

@@ -250,8 +250,15 @@ function Base.isempty(P::Polytope; optimizer = HiGHS.Optimizer)
 end
 
 # `Σ aⱼ xⱼ` over the nonzero `aⱼ`, as a JuMP expression in the variables `x`; the matrices
-# of food web problems are mostly zeros
-linear_expression(a, x) = sum(a[j] * x[j] for j in eachindex(a, x) if a[j] != 0; init = 0.0)
+# of food web problems are mostly zeros. Built in place: `sum` copies the expression at every
+# term, which took 91 ms against 0.1 ms for 4000 terms (#161).
+function linear_expression(a, x)
+    e = AffExpr(0.0)
+    for j in eachindex(a, x)
+        a[j] != 0 && add_to_expression!(e, a[j], x[j])
+    end
+    return e
+end
 
 # Whether a linear program stopped because it is infeasible. Presolve may report
 # INFEASIBLE_OR_UNBOUNDED for a program with no objective, which cannot be unbounded.
