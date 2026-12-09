@@ -25,7 +25,8 @@ Hit-and-run (Smith 1984): each step draws a direction uniformly from the unit sp
 coordinates of the warmup and moves to a uniform point on the chord of the polytope along
 it. The chain is reversible, with the uniform distribution as its stationary distribution.
 A step costs `O(mk)` for `m` constraints in `k` dimensions. For a [`Target`](@ref), the
-point on the chord is drawn from the density along it by slice sampling.
+point on the chord is drawn from the density along it, exactly for a
+[`GaussianTarget`](@ref) or [`ExponentialTarget`](@ref) and by slice sampling otherwise.
 
 A step is one move along one direction, as in volesti, hops and the COBRA Toolbox. A step
 of [`CoordinateHitAndRun`](@ref) makes `k` moves, one per coordinate, at about the same
@@ -67,8 +68,9 @@ struct ACHR <: AbstractHitAndRun end
 
 Coordinate hit-and-run: each move resamples one coordinate of the warmup uniformly on its
 chord. On a rounded warmup this is CHRR (Haraldsdóttir et al. 2017), the default sampler of
-the COBRA Toolbox. For a [`Target`](@ref), each move draws from the density along the chord
-by slice sampling.
+the COBRA Toolbox. For a [`Target`](@ref), each move draws from the density along the chord,
+exactly for a [`GaussianTarget`](@ref) or [`ExponentialTarget`](@ref) and by slice sampling
+otherwise.
 
 With `scan = :cyclic` (the default, as in hopsy) the coordinates are taken in turn; with
 `scan = :random` each is chosen at random and the chain is reversible. Both keep the target
@@ -298,7 +300,7 @@ step!(rng::AbstractRNG, c) = update_x!(advance!(rng, c))
 # Samplers whose step needs `x` anyway (the barrier walks and CRHMC) advance by a full step
 advance!(rng::AbstractRNG, c) = step!(rng, c)
 
-# Adapted from hops, include/hops/MarkovChain/Proposal/CoordinateHitAndRunProposal.hpp
+# Adapted from hops, src/hops/MarkovChain/Proposal/CoordinateHitAndRunProposal.hpp
 # (commit b62592e, MIT; Copyright (c) 2020 Johann Fredrik Jadebeck, Axel Theorell, Samuel
 # Leweke, Katharina Nöh): the slacks are updated after each move instead of recomputed,
 # and the cyclic scan.

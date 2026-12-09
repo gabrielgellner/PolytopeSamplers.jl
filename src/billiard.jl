@@ -74,7 +74,7 @@ end
 AbstractMCMC.getparams(c::BilliardState) = copy(c.x)
 AbstractMCMC.getstats(c::BilliardState) = (; n_reflections = c.reflections, is_abandoned = c.last_abandoned)
 
-# Adapted from hops, include/hops/MarkovChain/Proposal/BilliardWalkProposal.hpp (commit
+# Adapted from hops, src/hops/MarkovChain/Proposal/BilliardWalkProposal.hpp (commit
 # b62592e, MIT; Copyright (c) 2020 Johann Fredrik Jadebeck, Axel Theorell, Samuel Leweke,
 # Katharina Nöh), which counts an abandoned trajectory as a rejection: warn once per chain
 # when they become common, outside the allocation-free step
