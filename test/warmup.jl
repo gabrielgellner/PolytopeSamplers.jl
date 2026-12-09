@@ -244,6 +244,15 @@ include(joinpath(@__DIR__, "fixtures", "wide_range_foodweb.jl"))
         # A start outside the box has its slacks clamped, as in PolyRound, and reports it
         @test PolytopeSamplers.max_volume_ellipsoid(A, b, [5.0, 0.0]; reg = 1.0e-3)[4] > 0
         @test PolytopeSamplers.max_volume_ellipsoid(A, b, [0.5, 0.1]; reg = 1.0e-3)[4] == 0
+        # Slacks capped at 1e6 times the smallest give the ellipsoid of a smaller box, which is
+        # not reported converged (#162)
+        capped = PolytopeSamplers.max_volume_ellipsoid(A, [1.0, 1.0, 1.0e7, 1.0e7], zeros(2); reg = 1.0e-10)
+        @test !capped[3]
+        # Too few samples for a covariance in sample rounding (#162)
+        @test_throws "samples must be more" PolytopeSamplers.round_by_samples!(
+            Xoshiro(1), nothing, zeros(2), [1.0 0.0; 0.0 1.0], copy(A), copy(b);
+            optimizer = PolytopeSamplers.HiGHS.Optimizer, samples = 2,
+        )
     end
 
     @testset "equalities restrict the directions" begin
