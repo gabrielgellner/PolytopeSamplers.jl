@@ -105,7 +105,8 @@ end
 # 064e18c, LGPL-3.0; Copyright (c) 2012-2024 Vissarion Fisikopoulos, 2018-2024 Apostolos
 # Chalkis), `parameters_burnin` with the `10 + log k` walks of 10 steps that mmcs.hpp uses:
 # `2√k r`, raised on an unrounded warmup to the largest distance between any two of the
-# center and the ends of the walks. Unlike volesti, the burn-in is repeated with the new length until it
+# center and the ends of the walks, or twice the largest distance from the center if that
+# is more, as volesti's `get_max_distance` and `rad` (#163). Unlike volesti, the burn-in is repeated with the new length until it
 # grows by less than 10%: one round from `2√k r` reached 11 on the box [0, 100] × [0, 1]⁹,
 # and the rounds reached about 100, which raised the effective samples per second 7 times.
 # Rounded polytopes keep `2√k r`, which mixed faster than longer lengths on the cube and
@@ -136,7 +137,8 @@ function burnin_length(w::Warmup, L::Float64)
 end
 
 # The largest distance between the center and the ends of `10 + log k` walks of 10 steps
-# with trajectory length `L`, from random points of the ball around the center
+# with trajectory length `L`, from random points of the ball around the center, or twice the
+# largest distance of an end from the center
 function burnin_spread(rng::AbstractRNG, w::Warmup, L::Float64)
     k = dimension(w)
     method = BilliardWalk(trajectory_length = L)
@@ -148,7 +150,7 @@ function burnin_spread(rng::AbstractRNG, w::Warmup, L::Float64)
         end
         push!(ends, copy(c.z))
     end
-    return maximum(norm(a - b) for a in ends, b in ends)
+    return max(maximum(norm(a - b) for a in ends, b in ends), 2 * maximum(norm, ends))
 end
 
 const BURNIN_ROUNDS = 30
@@ -219,6 +221,11 @@ function advance!(rng::AbstractRNG, c::BilliardState)
         λ, facet = first_hit(c.slack, c.Gv)
         if T <= λ
             move!(c, T)
+            # Each reflection updates the slacks and rates in place, adding rounding error;
+            # after more reflections than dimensions they are computed again from `z`, at the
+            # cost of the product `G v` above. volesti recomputes them every step
+            # (hpolytope.h), and hops rejects a proposal that ends outside (#163).
+            c.reflections > length(c.z) && update_slack!(c)
             return c
         end
         move!(c, λ)
