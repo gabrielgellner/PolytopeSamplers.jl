@@ -166,6 +166,10 @@ function last_ball_radius(rng, w, r_in)
             return mid
         end
     end
+    # volesti reports failure here (volume_cooling_balls.hpp:213). The radius is still
+    # usable, as `ball_share` estimates any share above zero, but a share far below
+    # BALL_SHARE_LOW costs more points and one far above it more phases (#166).
+    @warn "volume: the search for the last ball ended with a share outside [$BALL_SHARE_LOW, $BALL_SHARE_HIGH]; the estimate is valid but may take longer" maxlog = 1
     return mid
 end
 
@@ -213,6 +217,11 @@ end
 
 # `nchains` chains from `make(rng)`, each with its own generator seeded from `rng`, and the
 # values of `monitor` at BALL_PILOT of their points, after a burn-in of 100 sweeps
+#
+# Every chain starts in the ball of radius `r_in` around the center, so the starts are not
+# spread over the body as R̂ assumes; the burn-in and the requirement R̂ < 1.01 on `monitor`
+# compensate, and the log-volume z-scores of `test/stress.jl` have root mean square near 1.
+# volesti runs a single chain and checks nothing (#166).
 function pilot_chains(rng, nchains, make)
     per_chain = cld(BALL_PILOT, nchains)
     chains = [make(Xoshiro(rand(rng, UInt64))) for _ in 1:nchains]
