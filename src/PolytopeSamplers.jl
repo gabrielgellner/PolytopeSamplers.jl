@@ -20,7 +20,7 @@ using MCMCDiagnosticTools: FFTAutocovMethod, ess_rhat, mcse
 using Statistics: mean, quantile, std
 
 include("polytope.jl")
-export Polytope, isfeasible
+export Polytope, isfeasible, least_distance
 
 include("lim.jl")
 export LIM

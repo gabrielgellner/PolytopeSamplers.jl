@@ -77,6 +77,38 @@ function Base.show(io::IO, P::Polytope)
 end
 
 """
+    least_distance(P::Polytope, x0 = zeros(nvars(P)); optimizer = HiGHS.Optimizer)
+
+The point of `P` closest to `x0` in Euclidean distance, from one quadratic program. With the
+default `x0 = 0` it is the point of smallest norm, the "parsimonious" solution that
+`limSolve::ldei` gives for linear inverse models and that LIM studies report next to
+sampled ranges. Throws when `P` is empty.
+
+# Examples
+```jldoctest
+julia> round.(least_distance(Polytope(zeros(2), ones(2); C = [1.0 1.0], d = [1.0])); digits = 6)
+2-element Vector{Float64}:
+ 0.5
+ 0.5
+```
+"""
+function least_distance(P::Polytope, x0::AbstractVector{<:Real} = zeros(nvars(P)); optimizer = HiGHS.Optimizer)
+    length(x0) == nvars(P) || throw(DimensionMismatch("x0 has length $(length(x0)), P has $(nvars(P)) variables"))
+    all(isfinite, x0) || throw(ArgumentError("x0 must be finite"))
+    model, x, _ = lp_model(P, optimizer)
+    r = x .- x0
+    @objective(model, MIN_SENSE, r' * r)
+    solve!(model)
+    check_feasible(model)
+    p = value.(x)
+    # The solver's tolerance, as for the points of linear programs in `warmup`
+    violation = constraint_violation(P, p)
+    violation <= LP_CHECK_TOL ||
+        error("the quadratic program returned a point that violates the polytope by $violation")
+    return clamp.(p, P.lower, P.upper)
+end
+
+"""
     isfeasible(P::Polytope, x; atol = 1e-8)
 
 Whether `x` satisfies every constraint of `P` to within `atol`, a distance in units of `x`:
