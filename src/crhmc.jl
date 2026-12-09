@@ -95,8 +95,12 @@ const CRHMC_MIN_STEP = 1.0e-3
 const CRHMC_MAX_WARMUP = 100_000
 # Iterations of the implicit midpoint rule between refactorizations of the metric
 const CRHMC_REFACTOR = 5
-# Ridge added to the metric, as the reference adds 1e-20 to its Hessian. The metric is
-# factored from `Bᵀ B`, which squares the condition number of `B = S⁻¹ G`;
+# Ridge added to the metric against exact singularity; it is below rounding on the diagonal
+# of `Bᵀ B`, at least the smallest `1/s²`. PolytopeSamplerMatlab sets `extraHessian = 1e-20`
+# in default_options.m, but its DynamicRegularizer module raises it to 1 and then lowers it
+# to `0.5 / (n · bound²)` for each variable's bound (DynamicRegularizer.m:10-20), a ridge
+# that keeps its unbounded variables proper; `warmup` rejects unbounded polytopes, so no
+# such ridge is needed here. The metric is factored from `Bᵀ B`, which squares the condition number of `B = S⁻¹ G`;
 # PolytopeSamplerMatlab redoes an inaccurate factorization in double-double. On a rotated box
 # with sides from 1e-3 to 1e3 without rounding, 28% of factors had a squared diagonal ratio
 # above 1e10 and 3 of 20 000 failed; with the default rounding none did, so a failure

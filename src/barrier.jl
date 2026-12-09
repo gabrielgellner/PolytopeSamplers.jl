@@ -1,8 +1,10 @@
 """
     DikinWalk(; r = 0.5)
 
-The Dikin walk (Kannan & Narayanan 2012): each step proposes a Gaussian move shaped by the
-Dikin ellipsoid of the log barrier at the current point, `N(z, (r²/k) H(z)⁻¹)` with
+The Gaussian Dikin walk (Sachdeva & Vishnoi 2016; Chen, Dwivedi, Wainwright & Yu 2018), a
+variant of the Dikin walk of Kannan & Narayanan (2012), which proposes uniformly from the
+Dikin ellipsoid: each step proposes a Gaussian move shaped by the Dikin ellipsoid of the log
+barrier at the current point, `N(z, (r²/k) H(z)⁻¹)` with
 `H(z) = Gᵀ S⁻² G` for slacks `S`, and accepts it by a Metropolis filter, so the chain has the
 uniform distribution as its stationary distribution, or the density of a [`Target`](@ref),
 whose log density joins the Metropolis ratio. The walk is affine-invariant, so it needs no
@@ -12,9 +14,17 @@ polytopes it needed 340 to 490 steps per effective sample, about 100 times the
 [`BilliardWalk`](@ref); use it as an independent check, or when rounding is not
 available.
 
+Chen, Y., Dwivedi, R., Wainwright, M. J. & Yu, B. (2018). Fast MCMC sampling algorithms on
+polytopes. Journal of Machine Learning Research 19, 1–86.
+<https://jmlr.org/papers/v19/18-158.html>
+
 Kannan, R. & Narayanan, H. (2012). Random walks on polytopes and an affine interior point
 method for linear programming. Mathematics of Operations Research 37, 1–20.
 <https://doi.org/10.1287/moor.1110.0519>
+
+Sachdeva, S. & Vishnoi, N. K. (2016). The mixing time of the Dikin walk in a polytope: a
+simple proof. Operations Research Letters 44, 630–634.
+<https://doi.org/10.1016/j.orl.2016.07.005>
 """
 struct DikinWalk <: PolytopeSampler
     r::Float64
@@ -32,7 +42,9 @@ The Vaidya walk (Chen, Dwivedi, Wainwright & Yu 2018): the [`DikinWalk`](@ref) w
 constraint weighted by its leverage score plus `k/m` (Vaidya's volumetric barrier), and
 proposals `N(z, (r²/√(km)) H(z)⁻¹)`. Its moves per effective sample grow as `O(m^½ k^1.5)`
 instead of `O(mk)`, which helps when there are many more constraints than dimensions; a step
-costs about twice a Dikin step.
+costs about twice a Dikin step. The default `r = 0.7` is the value of polytopewalk's tests
+(its Python default is 0.5); on a 20-dimensional cube and simplex, `r` from 0.5 to 1.2
+changed the smallest ESS by less than a factor of 2.
 
 Chen, Y., Dwivedi, R., Wainwright, M. J. & Yu, B. (2018). Fast MCMC sampling algorithms on
 polytopes. Journal of Machine Learning Research 19, 1–86.
