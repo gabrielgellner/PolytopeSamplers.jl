@@ -67,6 +67,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
   lower-dimensional steps (linear programs), otherwise multiphase Monte Carlo that lowers
   each added inequality through thresholds, re-warming each body, with the ratio routine of
   `volume.jl`.
+- `src/projection.jl`: `projection`, the exact polygon of `A * x` for two rows `A`: axis
+  extremes first, then one linear program along each edge's outward normal, inserting the
+  optimum as a vertex while it lies beyond the edge.
 - `src/diagnostics.jl`: `diagnostics`, ESS, R̂, means, standard deviations and their Monte
   Carlo standard errors per coordinate via MCMCDiagnosticTools.
 - `ext/PolytopeSamplersMCMCChainsExt.jl`: `bundle_samples` for `chain_type =
