@@ -30,6 +30,9 @@ include("warmup.jl")
 export ranges, warmup
 public Warmup, dimension
 
+include("projection.jl")
+export projection
+
 include("density.jl")
 export ExponentialTarget, GaussianTarget, LeastSquaresTarget, Target
 

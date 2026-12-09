@@ -21,7 +21,7 @@ module LIM
 using ..PolytopeSamplers: PolytopeSamplers, Polytope
 using LinearAlgebra: dot
 
-public FormatError, Model, nflows, read, variable
+public FormatError, Model, nflows, read, variable, variable_matrix, variable_ranges
 
 # The reader follows the behaviour of LIM 1.4.7.2's `Setup`, checked file by file against it
 # (test/fixtures/make_lim.R); no LIM code is used. LIM reads:
@@ -487,10 +487,38 @@ with the coefficients of the variables.
 function variable_ranges(m::Model; inequalities = :, kwargs...)
     names = first.(m.variables)
     isempty(names) && return (; names, lower = Float64[], upper = Float64[])
-    coef = reduce(vcat, (v.second[1]' for v in m.variables))
-    c = [v.second[2] for v in m.variables]
-    lower, upper = PolytopeSamplers.ranges(PolytopeSamplers.Polytope(m; inequalities), coef; kwargs...)
+    A, c = variable_matrix(m, names)
+    lower, upper = PolytopeSamplers.ranges(PolytopeSamplers.Polytope(m; inequalities), A; kwargs...)
     return (; names, lower = lower .+ c, upper = upper .+ c)
+end
+
+"""
+    LIM.variable_matrix(m::LIM.Model, names = first.(m.variables)) -> (A, c)
+
+The variables `names` of `m` (case-insensitive) as linear functions of the flows: the
+matrix `A`, one row per name, and the vector `c` with `A * x .+ c` their values at the flow
+vector `x`. A sum of variables is the sum of their rows, so its range is that of the summed
+row in [`ranges`](@ref PolytopeSamplers.ranges), and two such sums give a plane for
+[`projection`](@ref PolytopeSamplers.projection):
+
+```julia
+A, c = LIM.variable_matrix(m, ["AciProd", "YciProd", "WalProd"])
+prey, predator = A[1, :] .+ A[2, :], A[3, :]
+outline = projection(Polytope(m), [prey predator]') .+ [c[1] + c[2], c[3]]
+```
+"""
+function variable_matrix(m::Model, names = first.(m.variables))
+    index = Dict(lowercase(first(v)) => i for (i, v) in enumerate(m.variables))
+    rows = map(names) do name
+        i = get(index, lowercase(name), 0)
+        i == 0 && throw(ArgumentError("$(basename(m.source)) has no variable $name"))
+        i
+    end
+    A = zeros(length(rows), nflows(m))
+    for (k, i) in enumerate(rows)
+        A[k, :] = m.variables[i].second[1]
+    end
+    return A, [m.variables[i].second[2] for i in rows]
 end
 
 end

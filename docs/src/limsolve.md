@@ -13,6 +13,7 @@ diagnostics and faster samplers.
 | `xranges` | [`ranges`](@ref)`(P)` |
 | `varranges` | [`ranges`](@ref)`(P, EqA)`, or [`LIM.variable_ranges`](@ref) for a file's variables |
 | `varsample` | [`LIM.variable`](@ref)`(m, name, X)` |
+| (no equivalent) | [`projection`](@ref)`(P, A)`: the exact region of two variables, or sums of them ([`LIM.variable_matrix`](@ref)) |
 | `ldei` (parsimonious solution) | [`least_distance`](@ref)`(P)` |
 
 ## A model from a LIM file
