@@ -55,7 +55,9 @@ slacks spanning many orders of magnitude do not make the scaled system singular;
 ellipsoid stays inscribed; it is inscribed in the polytope itself only when `distortion`
 is 0.
 `failed` is true when the ellipsoid's matrix could not be factored, which ends the
-iteration with `E2` unusable.
+iteration with `E2` unusable. A Newton matrix that cannot be factored ends it with the
+current, valid `E2` and `converged = false`. `converged` is also false when a starting
+slack was capped, as the ellipsoid is then that of a smaller polytope.
 
 As in PolyRound, a solve stops after `maxiter = 150` iterations, and after 10 while
 `reg > 1e-6`: the early rounds of `round_polytope!` only need a rough ellipsoid, as the
@@ -77,6 +79,9 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
     # Capping a slack moves a far facet closer, so the ellipsoid stays inscribed; raising
     # one to the floor moves a facet out, so only that changes the answer
     distortion = maximum(s .- s0; init = 0.0)
+    # A capped slack gives the ellipsoid of a smaller polytope, so the solve is not reported
+    # converged: on the box [-1, 1] × [-1e7, 1e7] it gave an axis 10 times too short (#162)
+    capped = any(s .< s0)
     A = A ./ s
     x = zeros(n)
     y = ones(m)
@@ -161,11 +166,11 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
         for j in 1:m
             Gm[j, j] += max(reg, y2h[j] * z[j])
         end
+        # A Newton matrix that does not factor ends the solve with this iteration's ellipsoid,
+        # which is valid; volesti factors it by LU and goes on, and `round_polytope!`
+        # continues from the rounded polytope (#162)
         FG = cholesky!(Symmetric(Gm); check = false)
-        if !issuccess(FG)
-            failed = true
-            break
-        end
+        issuccess(FG) || break
         Tm .= (h .+ z) .* YA
         ldiv!(FG, Tm)
         ATPt .= y2h .* Tm .- YA
@@ -192,7 +197,7 @@ function max_volume_ellipsoid(A, b, x0; reg::Real, maxiter::Integer = 150, tol::
         bmAx .-= astep .* Adx
         reg > 1.0e-6 && i >= 10 && break
     end
-    return E2, x .+ x0, converged, distortion, failed
+    return E2, x .+ x0, converged && !capped, distortion, failed
 end
 
 # The smallest slack of the last ellipsoid's center below which `round_polytope!` starts
@@ -229,6 +234,7 @@ end
 function normalize_rows!(G, h)
     for i in axes(G, 1)
         r = norm(view(G, i, :))
+        r > 0 || error("rounding: a constraint row vanished under the rounding map")
         G[i, :] ./= r
         h[i] /= r
     end
@@ -268,7 +274,8 @@ function round_polytope!(
     k = size(G, 2)
     k == 0 && return center, T, G, h
     ratio = Inf # squared axis ratio of the last ellipsoid mapped to the ball
-    distortion = 0.0
+    distortion = 0.0 # of the last ellipsoid applied
+    done = false
     for round in 1:maxiter
         # The center of the last ellipsoid lies deep inside the rounded polytope, whose
         # inscribed radius is near 1; a new Chebyshev center is found when it does not, as
@@ -282,7 +289,7 @@ function round_polytope!(
         # Powers of 10 computed exactly, so that the test `reg > 1e-6` in the ellipsoid solver
         # does not see 1.0000000000000002e-6
         reg = exp10(-min(round + 3, 10))
-        E2, c, converged, distortion, failed = ellipsoid === :barrier ?
+        E2, c, converged, round_distortion, failed = ellipsoid === :barrier ?
             (barrier_ellipsoid(G, h)..., 0.0, false) : max_volume_ellipsoid(G, h, zeros(k); reg)
         λ = eigvals(Symmetric(E2))
         # A singular E2 has no inverse to factor
@@ -294,13 +301,19 @@ function round_polytope!(
             break
         end
         ratio = λ[end] / λ[1]
+        # Only an ellipsoid that is applied counts for the warning below; a failed round's
+        # distortion warned about an ellipsoid that was never used (#162)
+        distortion = round_distortion
         shift!(center, T, G, h, c)
         L = F.L
         T .= T * L
         G .= G * L
         normalize_rows!(G, h)
-        (ratio <= max_ratio && converged && distortion <= 1.0e-12) && break
+        done = ratio <= max_ratio && converged && distortion <= 1.0e-12
+        done && break
     end
+    !done && isfinite(ratio) && ratio > max_ratio &&
+        @warn "warmup: ellipsoid rounding stopped after $maxiter rounds with the last ellipsoid's axis ratio $(sqrt(ratio)), above $(sqrt(max_ratio)); chains may mix slowly. Try rounding = :samples."
     # PolyRound raises here; the map is still valid, but the last ellipsoid was not inscribed
     distortion > 1.0e-12 && @warn "warmup: the last ellipsoid of rounding started on a facet (slack raised by $(distortion)), so the polytope may be less round than reported"
     # The center of the last ellipsoid can end on a facet to rounding error
@@ -361,6 +374,8 @@ function barrier_ellipsoid(G, h; maxiter::Integer = 500, grad_tol::Real = 1.0e-8
         hessian_grad!()
         (norm(grad) <= grad_tol || rel <= rel_tol) && return H, z, true
     end
+    # volesti reports convergence at the iteration limit (barrier_center_ellipsoid.hpp:101-104);
+    # here the caller sees that the center was not reached
     return H, z, false
 end
 
@@ -412,6 +427,10 @@ function round_by_samples!(
     k = size(G, 2)
     k == 0 && return center, T, G, h
     chains >= 1 || throw(ArgumentError("chains must be at least 1, got $chains"))
+    # The covariance of fewer than k + 1 points is singular, which read as a polytope with no
+    # width (#162)
+    samples === nothing || samples > k ||
+        throw(ArgumentError("samples must be more than the dimension $k, got $samples"))
     N = something(samples, max(20k, 1000))
     rngs = [Xoshiro(rand(rng, UInt64)) for _ in 1:chains]
     # The last point of each chain, in the current coordinates
