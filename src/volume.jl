@@ -269,8 +269,8 @@ function body_ratio(chains, next; target, n, max_n)
         end
         r = mean(inner)
         # every point inside the next ball gives a ratio of 1 with no error
-        se = r == 1 ? 0.0 : r > 0 ? only(mcse(inner; kind = mean)) : Inf
-        rhat = only(ess_rhat(x).rhat)
+        se = r == 1 ? 0.0 : r > 0 ? only(mcse(inner; kind = mean, NO_MAXLAG...)) : Inf
+        rhat = only(ess_rhat(x; NO_MAXLAG...).rhat)
         ok = r > 0 && rhat < 1.01 && se <= target * r
         (ok || kept >= max_n) && return r, se, ok
         # The standard error falls as 1/√kept: 1.2 times the length that reaches the target,
