@@ -23,7 +23,10 @@ fixed-point iterations (up to `max_ode_steps`, to a local-norm tolerance `implic
 and accepts by a Metropolis filter on `H`; a rejection reverses the momentum. The step size
 `h` grows from 0.001 to `initial_step_size` over the first 10 effective steps, then shrinks
 by a factor of 1.1 whenever rejections, failed integrations or integration effort exceed
-their targets, as in the reference implementation. A step factors the `k × k` metric once
+their targets, as in the reference implementation. The first step runs the growth phase
+to its end, about 450 steps, and returns the first point after it: the points of that
+phase, taken at small step sizes, are as correlated as their number suggests, and the
+reference discards them too. The acceptance rate counts the steps after it. A step factors the `k × k` metric once
 or twice, `O(mk² + k³)` each, and each implicit iteration costs `O(mk)`.
 
 The metric is affine-invariant, so in exact arithmetic the chain behaves the same in any
@@ -88,6 +91,8 @@ const CRHMC_MAX_BAD = 10 # consecutive bad steps before shrinking
 const CRHMC_TARGET_ODE = 10 # average implicit iterations per step before shrinking
 const CRHMC_SHRINK = 1.1
 const CRHMC_MIN_STEP = 1.0e-3
+# Steps after which the growth phase of the step size ends at the latest
+const CRHMC_MAX_WARMUP = 100_000
 # Iterations of the implicit midpoint rule between refactorizations of the metric
 const CRHMC_REFACTOR = 5
 # Ridge added to the metric, as the reference adds 1e-20 to its Hessian. The metric is
@@ -148,6 +153,7 @@ mutable struct CRHMCState{D}
     ode_since_shrink::Float64
     started::Bool
     stuck::Bool # steps kept failing at the smallest step size
+    warned::Bool # the stuck warning was given
     proposed::Int
     accepted::Int
     last_accepted::Bool
@@ -156,7 +162,8 @@ end
 
 # Warn, once per chain, when a chain may be stuck; called outside the allocation-free step
 function check_state(c::CRHMCState)
-    if c.stuck
+    if c.stuck && !c.warned
+        c.warned = true
         @warn "CRHMC: steps keep failing at the smallest step size; the chain may be stuck. Use a rounded warmup for badly scaled polytopes; a log density that diverges at a face, such as a gamma density with shape below 1, has no smooth gradient there, and hit-and-run suits it better."
         c.stuck = false
     end
@@ -202,7 +209,7 @@ function crhmc_state(method::CRHMC, w::Warmup, density)
         zeros(m, k), zeros(k, k), zeros(k, m), 0.0, false, # B, U, X, logdet, metric_ok
         0.0, 0.0, 0.0, # logp, logp_dU, logp_dU0
         h, 1 - min(1, h / method.effective_step_size), 0.0, 0.0, false, # h, momentum, …
-        0, 0.0, 0.0, 0.0, false, false, 0, 0, false, NaN,
+        0, 0.0, 0.0, 0.0, false, false, false, 0, 0, false, NaN,
     )
 end
 
@@ -385,9 +392,26 @@ end
 # refresh; here the refreshed momentum is reversed, as in generalized HMC (Horowitz 1991):
 # the refresh keeps the momentum distribution N(0, g(z)) at fixed z and the Metropolis step
 # with reversal keeps the joint distribution, so their composition does.
+#
+# The first step runs the step size's growth phase to its end before the step it returns;
+# PolytopeSamplerMatlab discards those points and resets its statistics
+# (DynamicStepSize.m:42-48, MixingTimeEstimator.m:26-27). The phase ends after at most
+# CRHMC_MAX_BAD consecutive bad steps, so the loop ends; CRHMC_MAX_WARMUP is a safeguard.
 function step!(rng::AbstractRNG, c::CRHMCState)
-    k = length(c.z)
-    k == 0 && return update_x!(c)
+    length(c.z) == 0 && return update_x!(c)
+    if !c.started
+        steps = 0
+        while !c.warmed_up && steps < CRHMC_MAX_WARMUP
+            hmc_step!(rng, c)
+            steps += 1
+        end
+        c.proposed = 0
+        c.accepted = 0
+    end
+    return hmc_step!(rng, c)
+end
+
+function hmc_step!(rng::AbstractRNG, c::CRHMCState)
     if !c.started
         start_inside!(c.z, c.s, c.warmup.G, c.warmup.h)
         metric!(c, c.z) || throw(ArgumentError("the chain must start strictly inside the polytope"))
