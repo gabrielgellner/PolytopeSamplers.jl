@@ -26,7 +26,7 @@ export LIM
 include("rounding.jl")
 include("warmup.jl")
 export ranges, warmup
-public Warmup
+public Warmup, dimension
 
 include("density.jl")
 export ExponentialTarget, GaussianTarget, Target

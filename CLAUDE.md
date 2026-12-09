@@ -14,7 +14,8 @@ use is sampling the interaction strengths of food webs consistent with an equili
   and by a cold primal simplex after an optimum it does not certify feasible (#150).
 - `src/lim.jl`: the `LIM` submodule, which reads linear inverse models in the text format
   of the R package LIM into `LIM.Model` (limSolve's `E x = F`, `G x ≥ H`, rows in
-  `LIM::Setup`'s order) for `Polytope(m)`. It follows LIM 1.4.7.2's reading rules, found by
+  `LIM::Setup`'s order, with each row's line in the file) for `Polytope(m)`, which can keep
+  only some inequality rows (`inequalities = rows`). It follows LIM 1.4.7.2's reading rules, found by
   running `Setup` on test files; `test/fixtures/make_lim.R` regenerates the fixture that
   `test/lim.jl` compares with. Input that LIM rejects or misreads throws `LIM.FormatError`.
 - `src/warmup.jl`: `warmup`, which rescales the variables by geometric-mean scaling

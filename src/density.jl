@@ -55,7 +55,7 @@ function Target(P::Polytope, ℓ; gradient = nothing, kwargs...)
 end
 
 function Base.show(io::IO, t::Target)
-    print(io, "Target on a ", size(t.warmup.transform, 2), "-dimensional slice of a ")
+    print(io, "Target on a ", dimension(t.warmup), "-dimensional slice of a ")
     print(io, nvars(t.warmup.polytope), "-variable polytope")
     return
 end
@@ -169,7 +169,7 @@ function gaussian_warmup(P::Polytope, μ, Q, σ, optimizer; kwargs...)
     )
     wb = warmup(box; kwargs..., optimizer, prune = false)
     G, h = reduced_constraints(P, wb.center, wb.transform)
-    k = size(wb.transform, 2)
+    k = dimension(wb)
     return Warmup(
         P, zeros(nvars(P), 0), wb.center, wb.transform, G, h, zeros(k, 0), wb.radius,
         wb.rounded; optimizer, bounded = false,

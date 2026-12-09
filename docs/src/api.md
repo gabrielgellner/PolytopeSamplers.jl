@@ -13,6 +13,7 @@ Base.isempty(::Polytope)
 Base.intersect(::Polytope, ::Polytope)
 warmup
 Warmup
+dimension
 ranges
 ```
 

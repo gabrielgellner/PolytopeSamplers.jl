@@ -91,7 +91,7 @@ function chain_state(::BilliardWalk, ::Target)
 end
 
 function chain_state(method::BilliardWalk, w::Warmup)
-    k = size(w.transform, 2)
+    k = dimension(w)
     m = length(w.h)
     L = method.trajectory_length === nothing ? default_trajectory_length(w) : method.trajectory_length
     Gt, GG = reflection_matrices(w)
@@ -111,7 +111,7 @@ end
 # Rounded polytopes keep `2√k r`, which mixed faster than longer lengths on the cube and
 # simplex (#71).
 function default_trajectory_length(w::Warmup)
-    k = size(w.transform, 2)
+    k = dimension(w)
     L = 2 * sqrt(k) * w.radius
     (w.rounded || k == 0) && return L
     cache = w.cache
@@ -138,7 +138,7 @@ end
 # The largest distance between the center and the ends of `10 + log k` walks of 10 steps
 # with trajectory length `L`, from random points of the ball around the center
 function burnin_spread(rng::AbstractRNG, w::Warmup, L::Float64)
-    k = size(w.transform, 2)
+    k = dimension(w)
     method = BilliardWalk(trajectory_length = L)
     ends = [zeros(k)]
     for _ in 1:(10 + floor(Int, log(k)))

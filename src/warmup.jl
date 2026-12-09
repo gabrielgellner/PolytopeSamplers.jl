@@ -64,6 +64,18 @@ function Warmup(
     )
 end
 
+"""
+    PolytopeSamplers.dimension(w::Warmup)
+
+The dimension of the polytope of `w`: the number of directions in which it has width, and
+the length of the coordinates `z` that samplers move in. It is less than the number of
+variables when the polytope has equalities, explicit or found by [`warmup`](@ref).
+
+Public but not exported, as FoodWebs.jl exports a `dimension` of its own: write
+`PolytopeSamplers.dimension(w)`.
+"""
+dimension(w::Warmup) = size(w.transform, 2)
+
 # Throw unless the polytope of `w` is bounded, for the operations that need it
 function check_bounded(w::Warmup, what)
     w.bounded || throw(ArgumentError("$what needs a bounded polytope; this warmup is of a Gaussian target on an unbounded polyhedron"))
@@ -106,7 +118,7 @@ end
 # the food web of #33. COBRA also pulls the points toward their mean, as it starts chains at
 # them; chains here start in the inscribed ball, and ACHR's direction is the same either way.
 function extreme_zpoints(w::Warmup)
-    size(w.transform, 2) == 0 && return w.zpoints
+    dimension(w) == 0 && return w.zpoints
     cache = w.cache
     return lock(cache.lock) do
         if cache.zpoints === nothing
@@ -118,7 +130,7 @@ function extreme_zpoints(w::Warmup)
 end
 
 function add_random_optima(w::Warmup, Z)
-    k = size(w.transform, 2)
+    k = dimension(w)
     S, c = scaled_polytope(w.polytope)
     s = LPState(S, w.cache.optimizer)
     # One pivoted QR factor serves every point, as `w.transform \ v` would factor it each time
@@ -202,7 +214,7 @@ point_ranges(points) = (vec(minimum(points; dims = 2)), vec(maximum(points; dims
 fixed_coordinates(w::Warmup) = findall(i -> all(iszero, view(w.transform, i, :)), axes(w.transform, 1))
 
 function Base.show(io::IO, w::Warmup)
-    print(io, "Warmup on a ", size(w.transform, 2), "-dimensional slice of a ")
+    print(io, "Warmup on a ", dimension(w), "-dimensional slice of a ")
     print(io, nvars(w.polytope), "-variable polytope")
     w.bounded || print(io, ", unbounded")
     w.rounded && print(io, ", rounded")

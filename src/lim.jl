@@ -51,9 +51,12 @@ A linear inverse model read by [`LIM.read`](@ref).
 - `parameters`: each parameter's name and value, in file order.
 - `variables`: each variable as a linear function of the flows, `name => (coefficients,
   constant)`.
-- `E`, `F`, `equations`: the equalities `E * x .== F`, one mass balance per component
-  first, with the source of each row.
-- `G`, `H`, `inequalities`: the inequalities `G * x .>= H` with their sources.
+- `E`, `F`, `equations`, `equation_lines`: the equalities `E * x .== F`, one mass balance
+  per component first, with the source of each row and its line in the file (0 for the
+  mass balances).
+- `G`, `H`, `inequalities`, `inequality_lines`: the inequalities `G * x .>= H` with the
+  source of each row and its line in the file. A range or an equality among the
+  inequalities gives two rows with the same line.
 - `lower`: zero for every flow. limSolve adds these bounds as rows of `G`; here they are
   bounds.
 
@@ -72,9 +75,11 @@ struct Model
     E::Matrix{Float64}
     F::Vector{Float64}
     equations::Vector{String}
+    equation_lines::Vector{Int}
     G::Matrix{Float64}
     H::Vector{Float64}
     inequalities::Vector{String}
+    inequality_lines::Vector{Int}
     lower::Vector{Float64}
 end
 
@@ -388,9 +393,16 @@ function read(io::IO; source::AbstractString = "input")
     Erows = [E[i, :] for i in axes(E, 1)]
     F = zeros(length(components))
     eqsrc = ["mass balance of $c" for c in components]
-    Grows, H, ineqsrc = Vector{Float64}[], Float64[], String[]
+    eqlines = zeros(Int, length(components))
+    Grows, H, ineqsrc, ineqlines = Vector{Float64}[], Float64[], String[], Int[]
     # `g ≥ 0` as the row `coef(g) x ≥ -const(g)`
-    addineq!(g, src) = (push!(Grows, coefficients(g, n)); push!(H, -g.constant); push!(ineqsrc, src))
+    function addineq!(g, ln, src)
+        push!(Grows, coefficients(g, n))
+        push!(H, -g.constant)
+        push!(ineqsrc, src)
+        push!(ineqlines, ln)
+        return
+    end
 
     for (kind, statements) in ((:equalities, eqs), (:inequalities, ineqs))
         for (ln, text) in statements
@@ -407,14 +419,15 @@ function read(io::IO; source::AbstractString = "input")
                     push!(Erows, coefficients(g, n))
                     push!(F, -g.constant)
                     push!(eqsrc, src)
+                    push!(eqlines, ln)
                 elseif rel == "="
                     # `a = [lo, hi] * b`, or `a = b` with `lo = hi`
                     hi = ranged ? first(evaluate(rhs_t, lookup; pick = :hi)) : rhs
-                    addineq!(hi - lhs, src)
-                    addineq!(lhs - rhs, src)
+                    addineq!(hi - lhs, ln, src)
+                    addineq!(lhs - rhs, ln, src)
                 else
                     ranged && err(ln, "a range needs `=`")
-                    addineq!(rel in (">", ">=") ? lhs - rhs : rhs - lhs, src)
+                    addineq!(rel in (">", ">=") ? lhs - rhs : rhs - lhs, ln, src)
                 end
             catch e
                 e isa ArgumentError ? err(ln, e.msg) : rethrow()
@@ -426,18 +439,26 @@ function read(io::IO; source::AbstractString = "input")
     variables = [k => (coefficients(v, n), v.constant) for (k, v) in vars]
     return Model(
         source, components, externals, flows, from, to, params, variables,
-        stackrows(Erows), F, eqsrc, stackrows(Grows), H, ineqsrc, zeros(n),
+        stackrows(Erows), F, eqsrc, eqlines, stackrows(Grows), H, ineqsrc, ineqlines, zeros(n),
     )
 end
 
 """
-    Polytope(m::LIM.Model)
+    Polytope(m::LIM.Model; inequalities = :)
 
 The polytope of the flows of `m`: `x .>= 0`, `E * x .== F` and `G * x .>= H`, which
-`limSolve::xsample` samples uniformly.
+`limSolve::xsample` samples uniformly. `inequalities` selects rows of `G` and `H`, all of
+them by default, to compare the model with and without some of its constraints:
+
+```julia
+ecological = findall(>=(first_ecological_line), m.inequality_lines)
+base = Polytope(m; inequalities = setdiff(eachindex(m.H), ecological))
+```
 """
-PolytopeSamplers.Polytope(m::Model) =
-    Polytope(m.lower, fill(Inf, nflows(m)); A = -m.G, b = -m.H, C = m.E, d = m.F)
+function PolytopeSamplers.Polytope(m::Model; inequalities = :)
+    G, H = m.G[inequalities, :], m.H[inequalities]
+    return Polytope(m.lower, fill(Inf, nflows(m)); A = -G, b = -H, C = m.E, d = m.F)
+end
 
 """
     LIM.variable(m::LIM.Model, name, X)
