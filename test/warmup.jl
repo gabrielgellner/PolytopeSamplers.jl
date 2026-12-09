@@ -344,6 +344,22 @@ include(joinpath(@__DIR__, "fixtures", "wide_range_foodweb.jl"))
         @test PolytopeSamplers.scaled_polytope(Polytope(zeros(2), ones(2)))[2] == ones(2)
     end
 
+    @testset "final checks of the warmup (#165)" begin
+        S = Polytope(fill(-1.0, 2), fill(1.0, 2))
+        G = [1.0 0.0; -1.0 0.0; 0.0 1.0; 0.0 -1.0]
+        h = ones(4)
+        opt = PolytopeSamplers.HiGHS.Optimizer
+        check(T, center = zeros(2)) = PolytopeSamplers.check_warmup!(S, copy(center), T, G, h, opt)
+        @test check([1.0 0.0; 0.0 1.0]) == zeros(2)
+        # Nearly dependent columns, which `rank`'s default tolerance passed, and a zero column
+        @test_throws "lost a direction" check([1.0 1.0; 0.0 1.0e-12])
+        @test_throws "lost a direction" check([1.0 0.0; 0.0 0.0])
+        # A center within the linear programs' tolerance of a facet is accepted, one further
+        # out is not
+        @test check([1.0 0.0; 0.0 1.0], [1.0 + 5.0e-8, 0.0]) ≈ [1.0 + 5.0e-8, 0.0]
+        @test_throws "violates" check([1.0 0.0; 0.0 1.0], [1.0 + 1.0e-6, 0.0])
+    end
+
     @testset "implicit equalities wider than atol are kept (#157)" begin
         # gmscale gives x₂ a column scale of 0.0078, so a width of 3e-6 in x₂ is a slack of
         # 2.3e-8 in the scaled variables, which the one-program test counted as zero
