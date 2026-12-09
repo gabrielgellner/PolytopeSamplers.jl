@@ -160,17 +160,56 @@ const LP_TIME_LIMIT = 600.0
 # HiGHS solves these programs by its serial dual simplex (`simplex_strategy = 1`, with
 # `parallel = "choose"`), so warmups on many Julia threads do not compete for solver threads.
 #
-# Solve `model`. Presolve can stop with INFEASIBLE_OR_UNBOUNDED on a degenerate program
-# that is neither; hops solves again without presolve
-# (LinearProgramGurobiImpl.cpp:96-100, commit b62592e, MIT), as here for HiGHS.
+# Solve `model`, and for HiGHS solve again in two cases:
+#
+# - Presolve can stop with INFEASIBLE_OR_UNBOUNDED on a degenerate program that is neither;
+#   hops solves again without presolve (LinearProgramGurobiImpl.cpp:96-100, commit b62592e,
+#   MIT), as here.
+# - The dual simplex can stop with OPTIMAL at a point it does not certify feasible: the
+#   solution of the scaled program violates the unscaled constraints by more than the
+#   feasibility tolerance. On the implicit-equality program of #150 (167 × 101) the
+#   violation was 1.7e-9 against the tolerance of 1e-9, and every check of the status then
+#   raised an error; the primal simplex, started cold, certified the same optimum with a
+#   violation of 3.4e-11, so the program is solved again by it.
 function solve!(model)
     optimize!(model)
-    if termination_status(model) == INFEASIBLE_OR_UNBOUNDED && solver_name(model) == "HiGHS"
-        set_attribute(model, "presolve", "off")
-        optimize!(model)
-        set_attribute(model, "presolve", "choose")
+    solver_name(model) == "HiGHS" || return model
+    if termination_status(model) == INFEASIBLE_OR_UNBOUNDED
+        with_attributes!(optimize!, model, "presolve" => "off")
+    end
+    if uncertified(model)
+        # From the dual simplex's final basis the primal simplex stops at once at the same
+        # point, so the solve starts cold
+        HiGHS.Highs_clearSolver(unsafe_backend(model))
+        with_attributes!(optimize!, model, "solver" => "simplex", "simplex_strategy" => PRIMAL_SIMPLEX)
     end
     return model
+end
+
+# HiGHS's `simplex_strategy` for the primal simplex
+const PRIMAL_SIMPLEX = 4
+
+# Whether the solver stopped at an optimum without a primal point it certifies feasible
+uncertified(model) = termination_status(model) == OPTIMAL && primal_status(model) != FEASIBLE_POINT
+
+# Call `f(model)` with the solver attributes `settings`, then restore their previous values.
+# They are set on the backend: JuMP's `set_attribute` marks the model modified, and after a
+# solve that resets its status to OPTIMIZE_NOT_CALLED, which lost the result of the
+# presolve retry when it restored `presolve` that way. HiGHS keeps its solution when an
+# option changes.
+function with_attributes!(f, model, settings::Pair...)
+    previous = [name => get_attribute(model, name) for (name, _) in settings]
+    set_raw!(model, name, value) = MOI.set(backend(model), MOI.RawOptimizerAttribute(name), value)
+    for (name, value) in settings
+        set_raw!(model, name, value)
+    end
+    try
+        return f(model)
+    finally
+        for (name, value) in previous
+            set_raw!(model, name, value)
+        end
+    end
 end
 
 # A JuMP model with the constraints of `P` and no objective, its variables and the rows of
