@@ -10,9 +10,9 @@ uniform distribution as its stationary distribution, or the density of a [`Targe
 whose log density joins the Metropolis ratio. The walk is affine-invariant, so it needs no
 rounding, and it has a mixing bound of `O(mk)` steps from a warm start for `m` constraints
 in `k` dimensions, whatever the shape of the polytope. A step costs `O(mk²)`. On rounded
-polytopes it needed 340 to 490 steps per effective sample, about 100 times the
-[`BilliardWalk`](@ref); use it as an independent check, or when rounding is not
-available.
+simplices of 10 to 80 dimensions it needed 660 to 6200 steps per effective sample, 170 to
+900 times the [`BilliardWalk`](@ref); use it as an independent check, or when rounding is
+not available.
 
 Chen, Y., Dwivedi, R., Wainwright, M. J. & Yu, B. (2018). Fast MCMC sampling algorithms on
 polytopes. Journal of Machine Learning Research 19, 1–86.

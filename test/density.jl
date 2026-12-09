@@ -341,6 +341,12 @@ end
         end
     end
 
+    @testset "the default sampler of a target is CoordinateHitAndRun" begin
+        t = GaussianTarget(Polytope(fill(-1.0, 2), fill(1.0, 2)), zeros(2), [1.0 0.0; 0.0 1.0])
+        @test PolytopeSamplers.default_method(t) isa CoordinateHitAndRun
+        @test PolytopeSamplers.default_method(t.warmup) isa BilliardWalk
+    end
+
     @testset "LeastSquaresTarget arguments" begin
         box = Polytope(zeros(2), ones(2))
         @test LeastSquaresTarget(box, [1.0, 1.0], 1.0).logdensity.Q == ones(2, 2)

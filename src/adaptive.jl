@@ -11,7 +11,7 @@ end
     sample_until_converged([rng], w::Warmup, method = BilliardWalk(); target_ess = 1000,
                            max_rhat = 1.01, nchains = 4, n = 1000, max_n = 1_000_000,
                            thinning = 1, multivariate = false)
-    sample_until_converged([rng], t::Target, method = HitAndRun(); kwargs...)
+    sample_until_converged([rng], t::Target, method = CoordinateHitAndRun(); kwargs...)
 
 Run `nchains` chains, on the uniform distribution of a [`Warmup`](@ref) or the density of
 a [`Target`](@ref), and lengthen them until the second half of the chains has a smallest
@@ -109,7 +109,11 @@ function sample_until_converged(
 end
 
 default_method(::Warmup) = BilliardWalk()
-default_method(::Target) = HitAndRun()
+# For a target, CoordinateHitAndRun gave 13 to 600 times the effective samples per second of
+# HitAndRun on a Gaussian, an exponential, a least-squares and a Dirichlet target and a
+# Gaussian on a food web (the speed tables of samplers.md); HitAndRun was the default before
+# 0.9
+default_method(::Target) = CoordinateHitAndRun()
 
 # Stored points of the chains of `sample_until_converged`, 4 GiB in all
 const STORED_BYTES = 2^32
