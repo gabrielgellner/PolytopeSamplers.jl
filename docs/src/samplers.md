@@ -1,16 +1,18 @@
 # Choosing a sampler
 
-Use [`BilliardWalk`](@ref) unless you sample a density, in which case use
-[`CoordinateHitAndRun`](@ref) or, with a gradient, [`CRHMC`](@ref). The other methods are
-independent checks. The tables below give the measurements behind this advice; all ran on
-one thread of a 10-core Apple machine, to 1000 effective samples on rounded polytopes
-unless noted.
+Use [`BilliardWalk`](@ref), the default for the uniform distribution, and
+[`CoordinateHitAndRun`](@ref), the default for a density. Coordinate hit-and-run is also
+faster for the uniform distribution on simplices and on small polytopes with many
+constraints. [`CRHMC`](@ref) was slower than coordinate hit-and-run on every density
+tried, but converges from corners where the others stall (see Robustness). The other
+methods are independent checks. The tables below give the measurements behind this
+advice; all ran on one thread of a 10-core Apple machine, on rounded polytopes.
 
 | Sampler | Moves per step | Uniform | Densities | Use it for |
 |---|---|---|---|---|
-| [`BilliardWalk`](@ref) | a trajectory reflecting off facets | yes | no | the default |
-| [`CoordinateHitAndRun`](@ref) | `k` moves, one per coordinate (CHRR) | yes | slice sampling | densities; very cheap moves |
-| [`HitAndRun`](@ref) | one move along a random direction | yes | slice sampling | a simple reference |
+| [`BilliardWalk`](@ref) | a trajectory reflecting off facets | yes | no | the default for the uniform distribution |
+| [`CoordinateHitAndRun`](@ref) | `k` moves, one per coordinate (CHRR) | yes | exact or slice sampling | the default for densities; simplices |
+| [`HitAndRun`](@ref) | one move along a random direction | yes | exact or slice sampling | a simple reference |
 | [`CRHMC`](@ref) | Hamiltonian dynamics in the barrier metric | yes | needs the gradient | smooth densities; corners |
 | [`DikinWalk`](@ref), [`VaidyaWalk`](@ref) | a Metropolis-filtered barrier step | yes | yes | independent checks; no rounding |
 | [`ACHR`](@ref) | direction from the running mean | yes | no | comparison with COBRA Toolbox results |
@@ -22,26 +24,53 @@ does not give the two the same amount of mixing.
 
 ## Speed
 
-Effective samples per second:
+Effective samples per second of the uniform distribution, from 4 chains run long enough
+for about 400 effective samples or 60 s (`random` polytopes have unit normals drawn at
+random at distances 1 to 2 from the origin; blank where a run takes too long):
 
-| Polytope | Billiard | CHRR | CRHMC | Dikin |
+| Polytope | Billiard | CHRR | HitAndRun | CRHMC | Dikin |
+|---|---|---|---|---|---|
+| simplex, 10 dimensions | 208 052 | 333 323 | 8 853 | 6 248 | 1 047 |
+| simplex, 80 dimensions | 8 286 | 26 610 | 40 | 122 | 2 |
+| random, 100 dimensions, 500 constraints | 4 193 | 972 | 31 | 21 | 0.2 |
+| random, 200 dimensions, 1000 constraints | 1 102 | 136 | 1 | | |
+| random, 10 dimensions, 100 constraints | 152 386 | 319 081 | 36 790 | 1 952 | 320 |
+| random, 10 dimensions, 2000 constraints | 19 855 | 111 231 | 12 087 | 55 | 11 |
+| food web, 15 species (65 dimensions) | 10 597 | 9 006 | 56 | 191 | 4 |
+| food web, 30 species (264 dimensions) | 1 315 | 687 | 0.1 | | |
+
+The billiard walk is fastest on food webs and in more than about 100 dimensions;
+coordinate hit-and-run is faster on simplices and on low-dimensional polytopes with many
+constraints. The Vaidya walk was about half as fast as the Dikin walk, and ACHR between
+hit-and-run and coordinate hit-and-run on simplices but 1000 times slower than the billiard
+walk on the 15-species food web.
+
+For densities, coordinate hit-and-run, the default for a [`Target`](@ref), was the fastest on
+every target tried, 13 to 600 times faster than hit-and-run:
+
+| Target | HitAndRun | CHRR | CRHMC | Dikin |
 |---|---|---|---|---|
-| simplex, 10 dimensions | 150 608 | 87 108 | 4 527 | |
-| simplex, 80 dimensions | 4 348 | 773 | 61 | |
-| random, 100 dimensions, 500 constraints | 2 214 | 385 | 14 | |
-| random, 200 dimensions, 1000 constraints | 559 | 51 | 2 | |
-| 10 dimensions, 100 constraints | 44 027 | 23 995 | | 443 |
-| 10 dimensions, 2000 constraints | 6 538 | 41 287 | | 50 |
+| correlated Gaussian on the 20-cube | 8 269 | 172 821 | 1 816 | 170 |
+| exponential on the 20-simplex | 771 | 105 769 | 2 519 | 174 |
+| least squares, 3 rows, on the 20-cube | 1 253 | 20 295 | 437 | 84 |
+| Dirichlet(2) on the 10-simplex | 22 295 | 241 246 | 10 129 | 3 172 |
+| Gaussian on the 15-species food web | 7 | 4 369 | 173 | 6 |
 
-Steps per effective sample as the dimension grows from 10 to 80 (simplices):
+Steps per effective sample as the dimension grows from 10 to 80 (simplices; for
+coordinate hit-and-run, coordinate moves):
 
 | Sampler | Cost per effective sample | Growth |
 |---|---|---|
-| [`BilliardWalk`](@ref) | 3.6 → 5.6 steps | `k^0.21` |
-| [`HitAndRun`](@ref) | 133 → 452 steps | `k^0.6` |
-| [`CoordinateHitAndRun`](@ref) | 81 → 4690 coordinate moves | `k^2.1`, as published |
-| [`DikinWalk`](@ref), [`VaidyaWalk`](@ref) | 340 → 470 steps | `k^0.15` |
-| [`CRHMC`](@ref) | 15 → 23 steps | slow, but a step factors a `k × k` matrix |
+| [`BilliardWalk`](@ref) | 3.9 → 6.9 steps | `k^0.26` |
+| [`CRHMC`](@ref) | 14 → 23 steps | `k^0.23`, but a step factors a `k × k` matrix |
+| [`CoordinateHitAndRun`](@ref) | 25 → 434 moves | `k^1.4` (`k²` on the cubes of `test/stress.jl`, as published) |
+| [`DikinWalk`](@ref) | 664 → 6190 steps | `k^1.1` |
+| [`HitAndRun`](@ref) | 88 → 6140 steps | `k^2.1` |
+
+Before 0.9 these tables overstated the effective samples of the slowly mixing samplers
+(hit-and-run, the barrier walks, ACHR) by up to 100 times: the effective sample size
+stopped its autocorrelation sum at lag 250 (#159), so chains with R̂ above 1.2 reported
+hundreds of effective samples.
 
 ## Robustness
 

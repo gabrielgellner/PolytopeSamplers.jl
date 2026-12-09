@@ -81,7 +81,7 @@ A move costs `O(m)` for `m` constraints, as the slacks are updated in place. Eac
 the chain makes `moves` moves (default: the dimension `k` of the warmup), a sweep over the
 coordinates that costs about as much as one step of [`HitAndRun`](@ref). hops and volesti
 count one coordinate move as a step, which `moves = 1` gives. Moves per effective sample
-grow as `k²`.
+grow as `k²` on cubes, as published, and as `k^1.4` on simplices of 10 to 80 dimensions.
 
 A chain started exactly at a vertex never moves when no coordinate axis points into the
 polytope there, as on a simplex; [`sample`](@ref) and [`sample_until_converged`](@ref)

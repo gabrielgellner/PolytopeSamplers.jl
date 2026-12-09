@@ -92,33 +92,34 @@ Carlo standard errors.
 - `BilliardWalk()` (Gryazina & Polyak 2014, in the accelerated form of Chalkis et al. 2021)
   moves along a random direction for a random length, reflecting off the facets. It needs a
   few steps per effective sample in every dimension tested (10 to 200) and is the
-  recommended method.
+  recommended method for the uniform distribution.
 - `CoordinateHitAndRun()` on the rounded warmup is CHRR (Haraldsdóttir et al. 2017), the
   COBRA Toolbox default. Each step makes one coordinate move per dimension at `O(m)` each,
-  in cyclic order by default; moves per effective sample grow as the square of the
-  dimension.
+  in cyclic order by default; moves per effective sample grow as `k^1.4` to `k²`. It is the
+  default for densities, where it was 13 to 600 times faster than `HitAndRun()`, and is
+  faster than the billiard walk on simplices and small polytopes with many constraints.
 - `DikinWalk()` (Kannan & Narayanan 2012) and `VaidyaWalk()` (Chen et al. 2018) propose
   Gaussian moves shaped by the log-barrier and volumetric-barrier ellipsoids at the current
   point and accept them by a Metropolis filter. They are affine-invariant, so they need no
   rounding, and carry polynomial mixing guarantees. In practice they are the slowest
-  methods on rounded polytopes: with 10 dimensions and 100 to 2000 constraints they needed
-  360 to 490 steps per effective sample, and reached 50 to 450 effective samples per second
-  where the billiard walk reached 6500 to 44 000. Use them as independent checks, and when
-  rounding is not available: on a 20-dimensional box with sides from 1e-3 to 1e3, the
-  Dikin walk reaches the same rate with or without rounding, while the billiard walk does
-  not converge without it.
+  methods on rounded polytopes: with 10 dimensions and 100 to 2000 constraints they reached
+  9 to 320 effective samples per second where the billiard walk reached 20 000 to 150 000,
+  and their steps per effective sample grow about linearly with dimension. Use them as
+  independent checks, and when rounding is not available: on a 20-dimensional box with
+  sides from 1e-3 to 1e3, the Dikin walk is as slow with rounding as without, while the
+  billiard walk does not converge without it.
 
   | Box with sides 1e-3 to 1e3 | BilliardWalk | DikinWalk |
   |---|---|---|
-  | `rounding = :none` | R̂ 2.66 after 256 000 points per chain | 225 ESS/s |
-  | `rounding = :ellipsoid` | 82 689 ESS/s | 218 ESS/s |
+  | `rounding = :none` | R̂ 1.34 after 20 000 points per chain | 69 ESS/s |
+  | `rounding = :ellipsoid` | 227 343 ESS/s | 149 ESS/s |
 - `CRHMC()` is constrained Riemannian Hamiltonian Monte Carlo (Kook et al. 2022): Hamiltonian
   dynamics in the metric of the log barrier, integrated by the implicit midpoint rule, with
   a Metropolis filter and an adaptive step size. Its steps per effective sample grow slowly
   with dimension (15 to 23 on simplices of 10 to 80 dimensions), but each step factors the
-  dense `k × k` metric, so on the problems tested it reached 2 to 4500 effective samples per
-  second where the billiard walk reached 560 to 150 000. It needs the default rounding on
-  badly scaled polytopes.
+  dense `k × k` metric, so on the problems tested it reached 21 to 6200 effective samples
+  per second where the billiard walk reached 4200 to 208 000. It needs the default rounding
+  on badly scaled polytopes.
 - `HitAndRun()` draws directions uniformly from the sphere. `ACHR()` draws them from the
   running mean to an extreme point of each coordinate, solving the `2n` linear programs for
   them on first use; it is only approximately Markov and the slowest method on rounded
