@@ -474,4 +474,23 @@ function variable(m::Model, name::AbstractString, X::AbstractVecOrMat{<:Real})
     return X isa AbstractVector ? dot(coef, X) + c : vec(coef' * X) .+ c
 end
 
+
+"""
+    LIM.variable_ranges(m::LIM.Model; inequalities = :, optimizer = HiGHS.Optimizer)
+
+The smallest and largest value of each variable of `m` over the polytope of its flows, as
+`limSolve::varranges` gives them, from two linear programs per variable: a named tuple of
+the variable `names` and the vectors `lower` and `upper`. `inequalities` selects rows of
+`G` as in [`Polytope(::LIM.Model)`](@ref). Uses [`ranges`](@ref PolytopeSamplers.ranges)
+with the coefficients of the variables.
+"""
+function variable_ranges(m::Model; inequalities = :, kwargs...)
+    names = first.(m.variables)
+    isempty(names) && return (; names, lower = Float64[], upper = Float64[])
+    coef = reduce(vcat, (v.second[1]' for v in m.variables))
+    c = [v.second[2] for v in m.variables]
+    lower, upper = PolytopeSamplers.ranges(PolytopeSamplers.Polytope(m; inequalities), coef; kwargs...)
+    return (; names, lower = lower .+ c, upper = upper .+ c)
+end
+
 end

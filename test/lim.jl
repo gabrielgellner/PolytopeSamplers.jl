@@ -1,5 +1,5 @@
 using LinearAlgebra: rank
-using PolytopeSamplers: PolytopeSamplers, BilliardWalk, LIM, Polytope, isfeasible, sample, warmup
+using PolytopeSamplers: PolytopeSamplers, BilliardWalk, LIM, Polytope, isfeasible, ranges, sample, warmup
 using Random: Xoshiro
 
 # LIM_SETUP: the matrices LIM::Setup builds from lim_example.txt (test/fixtures/make_lim.R)
@@ -100,6 +100,26 @@ lim_read(text) = LIM.read(IOBuffer(text))
         @test LIM.variable(m, "NPP", X) ≈ [1, 2] .* (flow("GPP") - flow("PhyResp"))
         @test_throws ArgumentError LIM.variable(m, "Missing", x)
         @test_throws DimensionMismatch LIM.variable(m, "NPP", x[1:3])
+    end
+
+    @testset "variable ranges (#171)" begin
+        r = LIM.variable_ranges(m)
+        @test r.names == first.(m.variables)
+        # FishIn is the single flow Zoo->Fish, whose range is its coordinate range
+        P = Polytope(m)
+        lo, hi = ranges(P)
+        j = findfirst(==("Zoo->Fish"), m.flows)
+        i = findfirst(==("FishIn"), r.names)
+        @test r.lower[i] ≈ lo[j] atol = 1.0e-7
+        @test r.upper[i] ≈ hi[j] atol = 1.0e-7
+        # Every variable stays in its range on samples, which come close to its ends
+        X = sample(Xoshiro(1), warmup(Xoshiro(1), P), BilliardWalk(), 20_000)
+        for (k, name) in enumerate(r.names)
+            v = LIM.variable(m, name, X)
+            @test r.lower[k] - 1.0e-7 <= minimum(v) && maximum(v) <= r.upper[k] + 1.0e-7
+        end
+        # Without its inequalities the model is unbounded, and the ranges say so
+        @test_throws ArgumentError LIM.variable_ranges(m; inequalities = Int[])
     end
 
     @testset "LIM's reading rules" begin

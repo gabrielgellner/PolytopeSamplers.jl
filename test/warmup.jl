@@ -158,6 +158,16 @@ include(joinpath(@__DIR__, "fixtures", "wide_range_foodweb.jl"))
         lower, upper = ranges(P)
         @test lower ≈ [0, 0, 0.5, 0] atol = 1.0e-9
         @test upper ≈ [1, 1, 0.5, 1] atol = 1.0e-9
+        # Ranges of linear combinations, as limSolve's varranges (#171)
+        lower, upper = ranges(simplex, [1.0 1 0; 1 -1 0; 2 3 4])
+        @test lower ≈ [0, -1, 0] atol = 1.0e-9
+        @test upper ≈ [1, 1, 4] atol = 1.0e-9
+        @test all(isapprox.(ranges(simplex, ones(3)), (0.0, 1.0); atol = 1.0e-9))
+        @test all(isapprox.(ranges(warmup(simplex), [1.0 -1 0]), ([-1.0], [1.0]); atol = 1.0e-9))
+        # Badly scaled columns: x₂ ≤ 1e-4 enters with weight 1e4
+        @test all(isapprox.(ranges(Polytope([0.0, 0.0], [1.0, 1.0e-4]), [1.0 1.0e4]), ([0.0], [2.0]); atol = 1.0e-7))
+        @test_throws DimensionMismatch ranges(simplex, ones(1, 2))
+        @test_throws ArgumentError ranges(Polytope(zeros(2), fill(Inf, 2)), [1.0 1.0])
         # A warmup with extreme points uses them; one without solves the programs once and
         # shares them with ACHR. P has an equality that is not written as one, which the
         # default warmup finds by one program (#46), without extreme points

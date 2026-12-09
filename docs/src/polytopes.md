@@ -180,6 +180,14 @@ X = sample(Xoshiro(1), warmup(simplex10), BilliardWalk(), 10_000)
 first(ranges(simplex10)[2]), maximum(X[1, :])
 ```
 
+With a matrix, `ranges` gives the range of each row of `A * x`, two programs per row: the
+range of a derived quantity, such as the total flow into a species. On the pentagon, of
+`x₁ + x₂` and `x₁ - x₂`:
+
+```@example polytopes
+ranges(pentagon, [1.0 1.0; 1.0 -1.0])
+```
+
 ## Linear inverse models from R
 
 Food-web flows estimated as linear inverse models are often written in the text format of
@@ -234,4 +242,11 @@ size(w.transform, 2)
 ```@example polytopes
 X = sample(Xoshiro(2), w, BilliardWalk(), 1000)
 extrema(LIM.variable(m, "NPP", X))
+```
+
+[`LIM.variable_ranges`](@ref) gives the range of every variable over the polytope, as
+`limSolve::varranges` does, from linear programs:
+
+```@example polytopes
+LIM.variable_ranges(m)
 ```
