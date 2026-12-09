@@ -334,6 +334,17 @@ include(joinpath(@__DIR__, "fixtures", "wide_range_foodweb.jl"))
         @test PolytopeSamplers.scaled_polytope(Polytope(zeros(2), ones(2)))[2] == ones(2)
     end
 
+    @testset "implicit equalities wider than atol are kept (#157)" begin
+        # gmscale gives x₂ a column scale of 0.0078, so a width of 3e-6 in x₂ is a slack of
+        # 2.3e-8 in the scaled variables, which the one-program test counted as zero
+        slab(W) = Polytope([0.0, 0.0], [1.0, W]; A = [1.0 1.0e-4; -1.0 -1.0e-4; 1.0 1.0e-4], b = [2.0, 1.0, 3.0])
+        @test size(warmup(Xoshiro(1), slab(3.0e-6)).transform, 2) == 2
+        @test size(warmup(Xoshiro(1), slab(1.0e-9)).transform, 2) == 1
+        # The program can split a box's width between its two bounds; 1.5e-8 > atol was fixed
+        @test size(warmup(Xoshiro(1), Polytope([0.0, 0.0], [1.0, 1.5e-8])).transform, 2) == 2
+        @test size(warmup(Xoshiro(1), Polytope([0.0, 0.0], [1.0, 5.0e-9])).transform, 2) == 1
+    end
+
     @testset "implicit equalities from one linear program" begin
         # x = 1 written as x ≤ 1 and x ≥ 1, with 0 ≤ y ≤ 1: the first two rows always hold
         # with equality (Freund, Roundy & Todd 1985)
