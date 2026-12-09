@@ -111,7 +111,10 @@ cube corner, an 8-dimensional simplex vertex, two shifted 6-dimensional cubes, a
 nested steps in 4 dimensions), the z-scores of the log fraction had root mean square
 between 0.92 and 1.15.
 
-A step that removes a cap so thin that no chain point lands in it reports a fraction of 1
-with a standard error of 0. On the web above, `σ ≤ 1` cuts the largest self-regulation,
-1.015, and gives this result; compare the step's bound with [`ranges`](@ref) to see how
-much of a coordinate's range it removes.
+A step that removes a cap so thin that no chain point lands in it reports a fraction of 1.
+Its standard error then comes from the rule of three: with `N` effective samples and none in
+the cap, the cap holds less than `3 / N` of the body with 95% confidence, and the standard
+error is half of that. On the web above, `σ ≤ 1` cuts the largest self-regulation, 1.015,
+and gives a fraction of 1 with a standard error of 0.002; on the unit cube, `x₁ ≤ 1 - 10⁻⁶`
+gives 1 with 0.0007. Compare the step's bound with [`ranges`](@ref) to see how much of a
+coordinate's range it removes.

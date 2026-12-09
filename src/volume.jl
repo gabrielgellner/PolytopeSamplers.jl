@@ -268,9 +268,18 @@ function body_ratio(chains, next; target, n, max_n)
             inner[:, j, 1] = view(f[j], (kept + 1):(2kept))
         end
         r = mean(inner)
-        # every point inside the next ball gives a ratio of 1 with no error
-        se = r == 1 ? 0.0 : r > 0 ? only(mcse(inner; kind = mean, NO_MAXLAG...)) : Inf
-        rhat = only(ess_rhat(x; NO_MAXLAG...).rhat)
+        diag = ess_rhat(x; NO_MAXLAG...)
+        rhat = only(diag.rhat)
+        # When every point lies inside the next body, the share it misses is below 3 / ESS
+        # with 95% confidence (the rule of three), taking the ESS of `monitor`; half of that
+        # is the standard error, so that two standard errors span the bound. It was 0, which
+        # claimed an exact ratio for a cut too thin for the chains to reach (#155).
+        se = if r == 1
+            ess = only(diag.ess)
+            isfinite(ess) && ess > 0 ? 1.5 / ess : Inf
+        else
+            r > 0 ? only(mcse(inner; kind = mean, NO_MAXLAG...)) : Inf
+        end
         ok = r > 0 && rhat < 1.01 && se <= target * r
         (ok || kept >= max_n) && return r, se, ok
         # The standard error falls as 1/√kept: 1.2 times the length that reaches the target,
