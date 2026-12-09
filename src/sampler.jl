@@ -165,7 +165,7 @@ direction_points(::ACHR, w) = extreme_zpoints(w)
 direction_points(::AbstractHitAndRun, w) = w.zpoints
 
 function HitAndRunState(method::AbstractHitAndRun, w::Warmup, density)
-    k = size(w.transform, 2)
+    k = dimension(w)
     m = length(w.h)
     zpoints = direction_points(method, w)
     center = isempty(zpoints) ? zeros(k) : vec(mean(zpoints; dims = 2))

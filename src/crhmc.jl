@@ -188,7 +188,7 @@ function chain_state(method::CRHMC, t::Target)
 end
 
 function crhmc_state(method::CRHMC, w::Warmup, density)
-    k = size(w.transform, 2)
+    k = dimension(w)
     m = length(w.h)
     v() = zeros(k)
     h = CRHMC_MIN_STEP

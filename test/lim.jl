@@ -1,5 +1,5 @@
 using LinearAlgebra: rank
-using PolytopeSamplers: BilliardWalk, LIM, Polytope, isfeasible, sample, warmup
+using PolytopeSamplers: PolytopeSamplers, BilliardWalk, LIM, Polytope, isfeasible, sample, warmup
 using Random: Xoshiro
 
 # LIM_SETUP: the matrices LIM::Setup builds from lim_example.txt (test/fixtures/make_lim.R)
@@ -42,6 +42,22 @@ lim_read(text) = LIM.read(IOBuffer(text))
         @test m.lower == zeros(n)
         @test length(m.equations) == length(m.F)
         @test length(m.inequalities) == length(m.H)
+        @test length(m.equation_lines) == length(m.F)
+        @test length(m.inequality_lines) == length(m.H)
+    end
+
+    @testset "source lines" begin
+        file = readlines(LIM_EXAMPLE)
+        nc = length(m.components)
+        @test all(iszero, m.equation_lines[1:nc])
+        # Each row's line holds its statement, and the source text names that line
+        for (lines, sources) in ((m.equation_lines[(nc + 1):end], m.equations[(nc + 1):end]), (m.inequality_lines, m.inequalities))
+            @test issorted(lines)
+            for (l, src) in zip(lines, sources)
+                @test startswith(src, "line $l: ")
+                @test occursin(strip(first(split(file[l], '!'))), src)
+            end
+        end
         @test sprint(show, m) == "LIM.Model(lim_example.txt: 5 components, 15 flows, 6 equalities, 15 inequalities)"
     end
 
@@ -60,10 +76,17 @@ lim_read(text) = LIM.read(IOBuffer(text))
         w = warmup(Xoshiro(1), P)
         pair = m.G[7:8, :]
         @test pair[1, :] == -pair[2, :] && m.H[7] == m.H[8] == 0
-        @test size(w.transform, 2) == n - rank([m.E; pair[1:1, :]])
+        @test PolytopeSamplers.dimension(w) == size(w.transform, 2) == n - rank([m.E; pair[1:1, :]])
         X = sample(Xoshiro(2), w, BilliardWalk(), 200)
         @test all(isfeasible(P, x; atol = 1.0e-7) for x in eachcol(X))
         @test X[m.flows .== "FishResp", :] ≈ 0.5 .* X[m.flows .== "Zoo->Fish", :] atol = 1.0e-8
+        # Without the pair, FishResp is free again
+        rows = setdiff(eachindex(m.H), 7:8)
+        Q = Polytope(m; inequalities = rows)
+        @test Q.A == -m.G[rows, :] && Q.b == -m.H[rows]
+        @test Q.C == m.E && Q.d == m.F
+        @test PolytopeSamplers.dimension(warmup(Xoshiro(1), Q)) == n - rank(m.E)
+        @test isempty(Polytope(m; inequalities = Int[]).b)
     end
 
     @testset "variables" begin
@@ -83,6 +106,7 @@ lim_read(text) = LIM.read(IOBuffer(text))
         # A range among the inequalities: `hi * b - a ≥ 0` first
         r = lim_read(lim_text("## INEQUALITIES\ng = [0.2, 0.5] * f + h\n## END INEQUALITIES\n"))
         @test r.G == [0.5 -1 1; -0.2 1 -1]
+        @test r.inequality_lines == [14, 14]
         # An equality among the inequalities gives two rows and no row of E
         r = lim_read(lim_text("## INEQUALITIES\ng = 0.5 * f\n## END INEQUALITIES\n"))
         @test r.G == [0.5 -1 0; -0.5 1 0] && size(r.E, 1) == 2

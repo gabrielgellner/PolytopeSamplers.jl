@@ -98,7 +98,7 @@ proposal_variance(method::VaidyaWalk, k, m) = method.r^2 / sqrt(k * m)
 state_density(c::BarrierState) = c.density
 
 function barrier_state(method::BarrierWalk, w::Warmup, density)
-    k = size(w.transform, 2)
+    k = dimension(w)
     m = length(w.h)
     D = proposal_variance(method, k, m)
     return BarrierState(

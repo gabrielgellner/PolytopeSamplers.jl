@@ -56,7 +56,7 @@ function volume(
     )
     check_run_args(; error, nchains, n, max_n)
     check_bounded(w, "volume")
-    k = size(w.transform, 2)
+    k = dimension(w)
     k == 0 && return (;
         volume = 1.0, log_volume = 0.0, log_stderr = 0.0, radii = Float64[], ratios = Float64[],
         converged = true, warmup = w,
