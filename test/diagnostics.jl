@@ -105,6 +105,23 @@ using Statistics: mean
         end
     end
 
+    @testset "autocorrelation times above 250 (#159)" begin
+        # AR(1) chains with ρ = 0.998 (τ = 999): MCMCDiagnosticTools' default lag cap of 250
+        # gave 0.62 of the exact MCSE; over 10 seeds the mean ratio is 0.99-1.03 uncapped
+        ρ, N = 0.998, 100_000
+        function ar(rng)
+            x = zeros(1, N)
+            x[1] = randn(rng) / sqrt(1 - ρ^2)
+            for i in 2:N
+                x[i] = ρ * x[i - 1] + randn(rng)
+            end
+            return x
+        end
+        exact = sqrt((1 + ρ) / (1 - ρ) / (4N)) / sqrt(1 - ρ^2)
+        ratios = [only(diagnostics([ar(Xoshiro(4s + j)) for j in 1:4]).mcse_mean) / exact for s in 1:10]
+        @test 0.85 < mean(ratios) < 1.15
+    end
+
     @testset "argument checks" begin
         @test_throws ArgumentError diagnostics(Matrix{Float64}[])
         @test_throws DimensionMismatch diagnostics([rand(2, 10), rand(2, 11)])

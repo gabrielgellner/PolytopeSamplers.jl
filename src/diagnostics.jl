@@ -61,14 +61,14 @@ function diagnostics(
             transpose!(view(xb, :, j, :), view(X, cols, :))
         end
         # kind = :rank gives the bulk ESS and the larger of the bulk and tail R̂
-        rank = ess_rhat(xb; kind = :rank)
+        rank = ess_rhat(xb; kind = :rank, NO_MAXLAG...)
         bulk[cols] = rank.ess
-        ess[cols] = kind === :bulk ? rank.ess : ess_rhat(xb; kind).ess
+        ess[cols] = kind === :bulk ? rank.ess : ess_rhat(xb; kind, NO_MAXLAG...).ess
         rhat[cols] = rank.rhat
         means[cols] = vec(mean(xb; dims = (1, 2)))
         stds[cols] = vec(std(xb; dims = (1, 2)))
-        mcse_mean[cols] = mcse(xb; kind = mean)
-        mcse_std[cols] = mcse(xb; kind = std)
+        mcse_mean[cols] = mcse(xb; kind = mean, NO_MAXLAG...)
+        mcse_std[cols] = mcse(xb; kind = std, NO_MAXLAG...)
     end
     varying = .!isnan.(ess)
     min_ess = any(varying) ? minimum(ess[varying]) : NaN
@@ -88,6 +88,14 @@ function diagnostics(
 end
 
 diagnostics(X::AbstractMatrix{<:Real}; kwargs...) = diagnostics([X]; kwargs...)
+
+# MCMCDiagnosticTools stops the autocorrelation sum at lag 250 by default, which
+# underestimates the MCSE of chains with longer autocorrelation times: 0.37 against an exact
+# 0.79 for 4 AR(1) chains with ρ = 0.999 (τ ≈ 2000) of 400 000 draws. Without the cap the sum
+# ends where Geyer's initial positive sequence does, as in Stan and posterior (#159). The FFT
+# method computes every lag at once, in O(n log n): the direct method's O(n τ) took 47 s
+# instead of 1.4 s on 20 coordinates of 4 random walks of 200 000 steps.
+const NO_MAXLAG = (; maxlag = typemax(Int), autocov_method = FFTAutocovMethod())
 
 # Draws × chains × coordinates copied at a time by `diagnostics`, 32 MB
 const DIAGNOSTICS_BLOCK = 2^22
