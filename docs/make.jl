@@ -28,6 +28,7 @@ makedocs(;
             ],
         ],
         "Example: constrained food webs" => "foodwebs.md",
+        "Coming from limSolve" => "limsolve.md",
         "Background" => [
             "How the samplers are tested" => "testing.md",
             "Credits and references" => "credits.md",

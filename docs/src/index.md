@@ -67,5 +67,7 @@ size(X)
 - [Non-uniform targets](@ref) samples densities `exp(ℓ(x))` on a polytope.
 - [Parallel sampling](@ref) runs chains, or many polytopes, on threads.
 - [Volume](@ref) estimates the volume of a polytope with a standard error.
+- [Coming from limSolve](@ref) maps the functions of the R package limSolve to this
+  package's, and explains why `xsample`'s default jump lengths bias its samples.
 - [Overlap and added constraints](@ref) measures the share of a polytope that added
   constraints keep, and the overlap of two polytopes.
