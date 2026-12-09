@@ -25,6 +25,7 @@ LIM.read
 LIM.Model
 LIM.FormatError
 LIM.variable
+LIM.variable_ranges
 LIM.nflows
 Polytope(::LIM.Model)
 ```

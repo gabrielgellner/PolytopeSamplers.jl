@@ -180,6 +180,8 @@ const WARMUP_POINTS_SEED = 0x41434852
 """
     ranges(P::Polytope; optimizer = HiGHS.Optimizer)
     ranges(w::Warmup)
+    ranges(P::Polytope, A; optimizer = HiGHS.Optimizer)
+    ranges(w::Warmup, A)
 
 The smallest and largest value of each coordinate over the polytope, as the vectors
 `(lower, upper)`, from the `2n` linear programs that minimize and maximize each coordinate.
@@ -193,6 +195,10 @@ later calls and for [`ACHR`](@ref) chains.
 
 The ranges of samples lie inside these and can fall well short of them in thin corners of
 the polytope.
+
+With a matrix `A` of `n` columns, the smallest and largest value of each row of `A * x`, from
+two programs per row: the ranges of derived quantities such as a total flow, as `varranges`
+of the R package limSolve gives them. A vector `A` is one row, and gives two numbers.
 
 # Examples
 ```jldoctest
@@ -208,6 +214,33 @@ ranges(P::Polytope; optimizer = HiGHS.Optimizer) = point_ranges(coordinate_extre
 ranges(w::Warmup) = point_ranges(extreme_points(check_bounded(w, "ranges")))
 
 point_ranges(points) = (vec(minimum(points; dims = 2)), vec(maximum(points; dims = 2)))
+
+function ranges(P::Polytope, a::AbstractVector{<:Real}; optimizer = HiGHS.Optimizer)
+    lower, upper = ranges(P, reshape(a, 1, :); optimizer)
+    return only(lower), only(upper)
+end
+
+function ranges(P::Polytope, A::AbstractMatrix{<:Real}; optimizer = HiGHS.Optimizer)
+    size(A, 2) == nvars(P) ||
+        throw(DimensionMismatch("A has $(size(A, 2)) columns, the polytope has $(nvars(P)) variables"))
+    all(isfinite, A) || throw(ArgumentError("A must be finite"))
+    # In the scaled variables `y = c .* x` of `warmup`, row `a` is `(a ./ c) ⋅ y`
+    S, c = scaled_polytope(P)
+    s = LPState(S, optimizer)
+    solve!(s.model)
+    check_feasible(s.model)
+    lower, upper = zeros(size(A, 1)), zeros(size(A, 1))
+    for i in axes(A, 1)
+        r = A[i, :] ./ c
+        for (sense, out) in ((MIN_SENSE, lower), (MAX_SENSE, upper))
+            what = "the $(sense == MIN_SENSE ? "minimum" : "maximum") of row $i of A"
+            out[i] = dot(r, checked_point(extreme_point!(s, S, optimizer, sense, y -> linear_expression(r, y)), what))
+        end
+    end
+    return lower, upper
+end
+
+ranges(w::Warmup, A) = ranges(check_bounded(w, "ranges").polytope, A; optimizer = w.cache.optimizer)
 
 # The coordinates that do not vary on the slice of a warmup: explicit equalities, equal bounds,
 # and the equalities that `warmup` finds to hold over the polytope, within `atol`
