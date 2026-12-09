@@ -44,6 +44,12 @@ using Random: Xoshiro, randn
         @test c.warmed_up
         @test 1.0e-3 <= c.h <= 0.2
         @test c.accepted / c.proposed > 0.8
+        # The first step runs the growth phase to its end, and the acceptance rate counts
+        # the steps after it (#160)
+        c = PolytopeSamplers.chain_state(CRHMC(), w)
+        PolytopeSamplers.step!(Xoshiro(2), c)
+        @test c.warmed_up && c.proposed == 1
+        @test c.h > 0.1
         # A larger initial step size is shrunk back by rejections
         c = PolytopeSamplers.chain_state(CRHMC(initial_step_size = 5.0), w)
         for _ in 1:3_000
