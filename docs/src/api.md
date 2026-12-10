@@ -47,6 +47,8 @@ LeastSquaresTarget
 ```@docs
 sample(::AbstractRNG, ::Polytope, ::PolytopeSampler, ::Integer)
 foreach_draw
+write_draws
+read_draws
 sample_until_converged
 mmcs
 diagnostics

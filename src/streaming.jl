@@ -48,7 +48,39 @@ sum(sums) / (4 * 10^6)  # the mean of every variable
 ```
 """
 function foreach_draw(
-        f, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler, n::Integer;
+        f, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler, n::Integer; kwargs...,
+    )
+    return foreach_state(OnPoint(f), rng, model, method, n; kwargs...)
+end
+
+function foreach_draw(f, model::SamplingModel, method::PolytopeSampler, n::Integer; kwargs...)
+    return foreach_draw(f, default_rng(), model, method, n; kwargs...)
+end
+
+function foreach_draw(
+        fs::AbstractVector, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler,
+        ensemble::AbstractMCMCEnsemble, n::Integer; kwargs...,
+    )
+    return foreach_state(map(OnPoint, fs), rng, model, method, ensemble, n; kwargs...)
+end
+
+function foreach_draw(
+        fs::AbstractVector, model::SamplingModel, method::PolytopeSampler,
+        ensemble::AbstractMCMCEnsemble, n::Integer; kwargs...,
+    )
+    return foreach_draw(fs, default_rng(), model, method, ensemble, n; kwargs...)
+end
+
+# `f` called on the point of a chain state
+struct OnPoint{F}
+    f::F
+end
+(o::OnPoint)(c) = o.f(c.x)
+
+# `foreach_draw` with `g` called on the chain state after each kept step, for writers that
+# also record the step statistics (`AbstractMCMC.getstats`)
+function foreach_state(
+        g, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
         initial_state = nothing,
     )
@@ -61,23 +93,19 @@ function foreach_draw(
     else
         copy_state(initial_state)
     end
-    return run_draws!(f, rng, c, n, discard_initial, thinning)
+    return run_draws!(g, rng, c, n, discard_initial, thinning)
 end
 
-function foreach_draw(f, model::SamplingModel, method::PolytopeSampler, n::Integer; kwargs...)
-    return foreach_draw(f, default_rng(), model, method, n; kwargs...)
-end
-
-function foreach_draw(
-        fs::AbstractVector, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler,
+function foreach_state(
+        gs::AbstractVector, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler,
         ensemble::AbstractMCMCEnsemble, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
         initial_state = nothing,
     )
     ensemble isa Union{MCMCThreads, MCMCSerial} ||
-        throw(ArgumentError("foreach_draw runs chains with MCMCThreads() or MCMCSerial(); the functions of MCMCDistributed() chains would run on other processes"))
-    nchains = length(fs)
-    nchains >= 1 || throw(ArgumentError("fs must hold one function per chain"))
+        throw(ArgumentError("streamed chains run with MCMCThreads() or MCMCSerial(); the functions of MCMCDistributed() chains would run on other processes"))
+    nchains = length(gs)
+    nchains >= 1 || throw(ArgumentError("pass one function per chain"))
     for (name, v) in (("initial_params", initial_params), ("initial_state", initial_state))
         v === nothing || length(v) == nchains ||
             throw(ArgumentError("$name must hold one entry per chain, $nchains, got $(length(v))"))
@@ -86,22 +114,24 @@ function foreach_draw(
     # AbstractMCMC's seeds for the chains of an ensemble, so that the chains are those of
     # `sample`
     seeds = rand(rng, UInt, nchains)
-    chain(j) = foreach_draw(
-        fs[j], seed!(copy(rng), seeds[j]), model, method, n;
+    chain(j) = foreach_state(
+        gs[j], seed!(copy(rng), seeds[j]), model, method, n;
         discard_initial, thinning,
         initial_params = initial_params === nothing ? nothing : initial_params[j],
         initial_state = initial_state === nothing ? nothing : initial_state[j],
     )
     ensemble isa MCMCSerial && return map(chain, 1:nchains)
     tasks = [Threads.@spawn(chain(j)) for j in 1:nchains]
+    # every chain stops before the error of one is thrown, so that no chain still calls its
+    # function, such as a writer whose file the caller then closes
+    for t in tasks
+        try
+            wait(t)
+        catch e
+            e isa TaskFailedException || rethrow()
+        end
+    end
     return map(fetch, tasks)
-end
-
-function foreach_draw(
-        fs::AbstractVector, model::SamplingModel, method::PolytopeSampler,
-        ensemble::AbstractMCMCEnsemble, n::Integer; kwargs...,
-    )
-    return foreach_draw(fs, default_rng(), model, method, ensemble, n; kwargs...)
 end
 
 function check_draw_args(n, discard_initial, thinning)
@@ -120,27 +150,75 @@ const CHECK_EVERY = 10_000
 # `AbstractMCMC.step` with `inner_discard_initial` and `inner_thinning`, and from a
 # continued state those of AbstractMCMC's loop, which runs `discard_initial` steps before
 # the first kept one.
-function run_draws!(f::F, rng::AbstractRNG, c, n, discard_initial, thinning) where {F}
+function run_draws!(g::G, rng::AbstractRNG, c, n, discard_initial, thinning) where {G}
     skip!(rng, c, discard_initial)
     step!(rng, c)
     check_state(c)
-    f(c.x)
+    g(c)
     done = 1
     while done < n
         block = min(CHECK_EVERY, n - done)
-        draws!(f, rng, c, block, thinning)
+        draws!(g, rng, c, block, thinning)
         check_state(c)
         done += block
     end
     return c
 end
 
-# `n` points, each `thinning` steps after the last, handed to `f`; allocation free when `f` is
-function draws!(f::F, rng::AbstractRNG, c, n, thinning) where {F}
+# `n` states, each `thinning` steps after the last, handed to `g`; allocation free when `g` is
+function draws!(g::G, rng::AbstractRNG, c, n, thinning) where {G}
     for _ in 1:n
         skip!(rng, c, thinning - 1)
         step!(rng, c)
-        f(c.x)
+        g(c)
     end
     return c
 end
+
+"""
+    write_draws(path, [rng], model, method, n; block = 1000, names = nothing,
+                transform = nothing, stats = false, discard_initial = 0, thinning = 1,
+                initial_params = nothing, initial_state = nothing)
+    write_draws(path, [rng], model, method, ensemble, n, nchains; kwargs...)
+
+Run chains as [`foreach_draw`](@ref) does and write their kept points to the file `path`
+while sampling, in the Arrow IPC streaming format, so that memory stays bounded and a
+stopped run keeps its draws. Needs Arrow.jl: `using Arrow` loads this method.
+
+Each chain collects `block` points and then appends them to the file as one record batch,
+under a lock shared by the chains of an ensemble. The columns are `chain`, `iteration`
+(the step of the chain at which the point was kept, counted from the start of this run),
+and one column per variable, named by `names` (default `x[1]`, `x[2]`, …). With
+`transform`, a matrix `A`, the columns are the rows of `A * x` instead (default names
+`y[1]`, …), for polytopes whose full draws are too large to store. With `stats = true`
+the statistics of each step (`AbstractMCMC.getstats`) follow as further columns. The
+file's metadata records the method, `n`, `nchains`, `discard_initial`, `thinning` and the
+package version.
+
+The file is closed, with every collected point written, when the run ends or throws,
+including on an interrupt. If the process is killed, the file holds every complete block
+but the last one or two, which Arrow.jl writes on a background task; [`read_draws`](@ref)
+reads such a file.
+
+Pandas and PyArrow (`pyarrow.ipc.open_stream`), Polars (`pl.read_ipc_stream`) and R's
+arrow package (`read_ipc_stream`) read the file too.
+
+Returns the final state of the chain (a vector of states with an ensemble), as
+[`foreach_draw`](@ref) does; with the same `rng`, the points are those of
+[`sample`](@ref).
+"""
+function write_draws end
+
+"""
+    read_draws(path)
+
+Read a file written by [`write_draws`](@ref). Returns a named tuple: `chains`, one matrix
+per chain with a point per column, the shape [`diagnostics`](@ref) takes; `iterations`, the
+step of each point; `names`, of the rows; `stats`, one named tuple of vectors per chain
+(`nothing` without them); and `metadata`, the file's metadata. Needs Arrow.jl.
+
+A file whose run was stopped holds its chains' complete blocks, so the chains may differ
+in length; `diagnostics` needs them of equal length:
+`m = minimum(size.(r.chains, 2)); diagnostics([X[:, 1:m] for X in r.chains])`.
+"""
+function read_draws end

@@ -86,7 +86,7 @@ end
         @test long == short
         c = PolytopeSamplers.chain_state(BilliardWalk(), wtri)
         rng = Xoshiro(1)
-        @test isempty(check_allocs(PolytopeSamplers.draws!, (Summer, typeof(rng), typeof(c), Int, Int)))
+        @test isempty(check_allocs(PolytopeSamplers.draws!, (PolytopeSamplers.OnPoint{Summer}, typeof(rng), typeof(c), Int, Int)))
     end
 
     @testset "the mean of a long streamed run" begin
