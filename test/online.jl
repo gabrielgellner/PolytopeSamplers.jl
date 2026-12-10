@@ -1,6 +1,7 @@
 using PolytopeSamplers: PolytopeSamplers, BilliardWalk, CoordinateHitAndRun, DrawHistogram, HitAndRun, MCMCSerial,
-    OnlineSummary, Polytope, diagnostics, foreach_draw, sample, summarize_until_converged, warmup
-using Random: Xoshiro
+    OnlineSummary, Polytope, diagnostics, foreach_draw, sample, summarize_until_converged, summary_variances, warmup
+using Random: Xoshiro, randn
+using Statistics: mean, median, std
 
 const simplex10 = Polytope(zeros(10), fill(Inf, 10); A = ones(1, 10), b = [1.0])
 const wsimplex = warmup(Xoshiro(1), simplex10)
@@ -16,12 +17,15 @@ end
 @testset "online summaries" begin
     @testset "the diagnostics of stored chains ($m)" for m in (BilliardWalk(), HitAndRun(), CoordinateHitAndRun())
         chains = sample(Xoshiro(2), wsimplex, m, MCMCSerial(), 20_000, 4)
-        d = diagnostics(chains)
+        d = diagnostics(chains; kind = :basic)
         o = diagnostics(summaries_of(chains))
         @test o.mean ≈ d.mean rtol = 1.0e-12
         @test o.std ≈ d.std rtol = 1.0e-12
-        # batch means against the autocorrelation sum of MCMCDiagnosticTools
-        @test all(0.5 .< o.ess ./ d.ess .< 1.5)
+        # lugsail batch means against the autocorrelation sum of MCMCDiagnosticTools, both the
+        # ESS of the mean; bounds checked under 50 seeds for each sampler
+        r = o.ess ./ d.ess
+        @test 0.8 < median(r) < 1.25
+        @test all(0.4 .< r .< 2.5)
         @test o.max_rhat ≈ d.max_rhat atol = 0.01
         @test o.mcse_mean ≈ o.std ./ sqrt.(o.ess)
     end
@@ -37,6 +41,28 @@ end
         @test diagnostics(ss).std ≈ diagnostics([A * X for X in chains]).std
     end
 
+    @testset "lugsail batch means remove the bias of short batches" begin
+        # An AR(1) series with φ = 0.95 and unit innovations has asymptotic variance
+        # 1 / (1 - φ)² = 400 and an autocorrelation time of 39. With 4096 points the stored
+        # batches hold 64 points and their pairs 128, and plain batch means of the pairs fall
+        # about 15% short; checked under 10 sets of 1000 seeds.
+        φ, truth = 0.95, 400.0
+        plain, lugsail = Float64[], Float64[]
+        for seed in 1:1000
+            rng = Xoshiro(seed)
+            s = OnlineSummary(1)
+            y = randn(rng) / sqrt(1 - φ^2)
+            for _ in 1:4096
+                s([y])
+                y = φ * y + randn(rng)
+            end
+            push!(plain, summary_variances(s; lugsail = false)[2][1] * s.n / truth)
+            push!(lugsail, summary_variances(s)[2][1] * s.n / truth)
+        end
+        @test mean(plain) < 0.9
+        @test abs(mean(lugsail) - 1) < 0.06
+    end
+
     @testset "batches stay between batches and twice as many" begin
         s = OnlineSummary(2; batches = 8)
         for i in 1:1_000
@@ -46,6 +72,7 @@ end
             i >= 16 && @test s.nbatches >= 8
         end
         @test s.batch == 64
+        @test_throws ArgumentError OnlineSummary(2; batches = 3)
     end
 
     @testset "constant variables and allocation" begin

@@ -190,10 +190,14 @@ d = diagnostics(summaries)
 d.mean, d.min_ess, d.max_rhat
 ```
 
-On the stored chains of three samplers on a 10-dimensional simplex, the online means and
-standard deviations equalled those of the stored-chain `diagnostics`, and the batch-means
-ESS was 0.6 to 1.4 times the ESS of the autocorrelation sum (50 seeds each). R̂ is that of
-Gelman & Rubin (1992) from the chains' means and variances.
+The standard error comes from lugsail batch means (Vats & Flegal 2022), which cancel the
+bias of plain batch means when batches span only a few autocorrelation times. On the
+stored chains of three samplers on a 10-dimensional simplex (four chains of 20 000 points,
+50 seeds each), the online means and standard deviations equalled those of the
+stored-chain `diagnostics`, and for 90% of the coordinates the online ESS was 0.77 to 1.39
+times `diagnostics(chains; kind = :basic)`, the ESS of the mean from the autocorrelation
+sum.
+R̂ is that of Gelman & Rubin (1992) from the chains' means and variances.
 
 [`summarize_until_converged`](@ref) runs chains until their summaries converge, without
 storing draws. After a burn-in of `n` points, the chains run in rounds of `n`, `2n`, `4n`,
