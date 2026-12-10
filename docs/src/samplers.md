@@ -73,6 +73,45 @@ Before 0.9 these tables overstated the effective samples of the slowly mixing sa
 stopped its autocorrelation sum at lag 250 (#159), so chains with R̂ above 1.2 reported
 hundreds of effective samples.
 
+## Large food webs
+
+Time and peak memory of each step on food webs of `S` species from
+`examples/foodweb_study.jl`, with connectance 0.15 (`just bench-scaling`, one thread, each
+step in its own process, stopped after 30 minutes or 12 GB). Up to 60 species the growth
+rates are drawn until the polytope is nonempty, as in the study; above 60 species no draw
+in 1000 gave one, so the growth rates are those of a random point of the polytope. Peak
+memory includes 1.1 GB for Julia and the package.
+
+| S | variables | inequalities | dimension k | dense G (MB) | dense G Gᵀ (MB) |
+|---|---|---|---|---|---|
+| 15 | 80 | 34 | 65 | 0.04 | 0.05 |
+| 30 | 294 | 134 | 264 | 0.61 | 0.66 |
+| 60 | 1 160 | 552 | 1 100 | 10 | 11 |
+| 100 | 3 077 | 1 490 | 2 977 | 111 | 174 |
+
+| S | pruning | slice | ellipsoid rounding | barrier rounding | sample rounding |
+|---|---|---|---|---|---|
+| 15 | 0.06 s | 0.004 s, 1.2 GB | 0.009 s, 1.2 GB | 0.004 s, 1.2 GB | 0.17 s, 1.2 GB |
+| 30 | 0.42 s | 0.025 s, 1.2 GB | 0.29 s, 1.2 GB | 0.059 s, 1.2 GB | 7.5 s, 1.3 GB |
+| 60 | 3.7 s | 0.49 s, 1.4 GB | 35 s, 1.9 GB | 2.1 s, 1.4 GB | 441 s, 2.4 GB |
+| 100 | 36 s | 11 s, 2.3 GB | 384 s, 3.6 GB | 29 s, 2.7 GB | > 30 min |
+| 200 | > 30 min | | | | |
+
+Effective samples per second after ellipsoid rounding, with R̂ where it was above 1.01 after
+60 s of sampling, and the time of [`ranges`](@ref) and [`volume`](@ref):
+
+| S | Billiard | CHRR | CRHMC | ranges | volume |
+|---|---|---|---|---|---|
+| 15 | 16 949 | 10 587 | 279 | 0.06 s | 0.31 s |
+| 30 | 1 569 | 456 | 1.2 (R̂ 1.31) | 0.26 s | 50 s |
+| 60 | 88 | 14 | 0.08 (R̂ 5.4) | 2.8 s | > 30 min |
+| 100 | 6.8 | 1.6 (R̂ 1.06) | > 30 min | 20 s | > 30 min |
+
+Sampling used at most 3 GB. Time limits the size of web the package handles before memory
+does: at 200 species the linear programs that prune redundant constraints took more than 30
+minutes, and at 100 species the billiard walk needs about 2.5 minutes per 1000 effective
+samples. CRHMC and `volume` are practical up to about 30 species.
+
 ## Robustness
 
 - **Corners.** From starting points near the corners of a 49-dimensional simplex, the

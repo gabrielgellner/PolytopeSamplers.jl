@@ -121,6 +121,11 @@ use is sampling the interaction strengths of food webs consistent with an equili
   project like `examples/`. Every timed run uses one Julia and one BLAS thread, lasts at
   least 5 s and is repeated 3 times; run it on a quiet machine, as background load changed
   the timings of identical chains by a factor of 2.
+- `benchmark/scaling.jl`: the Large food webs tables of `docs/src/samplers.md`
+  (`just bench-scaling`), time and peak memory of each phase of `warmup`, the samplers,
+  `ranges` and `volume` on food webs of 15 to 200 species, each in a child process stopped
+  at a time and memory limit. `warmup` takes `timings` through `warmup_slice` and
+  `round_slice!` for it.
 - The 2018–2019 history of the original prototype is kept in git; the package was rewritten
   in 2026 for Julia 1.13.
 
@@ -171,6 +176,7 @@ just ci         # formatting check, JETLS lint and tests; run before every push 
 just ci-fresh   # the tests with every environment resolved from scratch, before a release
 just stress     # convergence stress tests (about 10 minutes)
 just bench      # speed tables of samplers.md (about an hour, on a quiet machine)
+just bench-scaling  # Large food webs tables of samplers.md (a few hours)
 just docs       # build the documentation
 just example constrained_foodweb
 ```

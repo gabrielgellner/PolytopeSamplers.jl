@@ -351,26 +351,47 @@ function warmup(
     rounding = rounding === true ? :ellipsoid : rounding === false ? :none : rounding
     rounding in (:ellipsoid, :barrier, :samples, :none) ||
         throw(ArgumentError("rounding must be :ellipsoid, :barrier, :samples or :none, got :$rounding"))
+    return round_slice!(rng, P, warmup_slice(P; extremes, prune, optimizer, atol), rounding, optimizer)
+end
+
+# The steps of `warmup` before rounding: bounds closer than `atol` fixed, the variables
+# scaled, redundant constraints removed, and the slice `x̄ = center + T z`, `G z ≤ h` of the
+# equalities that hold over the polytope. `benchmark/scaling.jl` times its phases through
+# `timings`, a `Dict{Symbol, Float64}` that `timed` fills, and those of `round_slice!`.
+function warmup_slice(P::Polytope; extremes::Bool, prune::Bool, optimizer, atol::Real, timings = nothing)
     n = nvars(P)
     F, gap = fix_close_bounds(P, atol)
     gap > THIN_TOL && thin_warning(gap, atol)
     # Everything below works in the scaled variables `x̄ = c .* x`, and widths and slacks are
     # converted to units of `x` before they are compared with `atol`
     S, c = scaled_polytope(F)
-    Q, removed = prune ? remove_redundant(S, optimizer) : (S, 0)
+    Q, removed = timed(timings, :prune) do
+        prune ? remove_redundant(S, optimizer) : (S, 0)
+    end
     # Without room for a ball of radius `atol` the polytope may have further equalities, which
     # only the extreme points find. A ball of radius `r` in `x̄` is at least `r / maximum(c)`
     # wide in `x` in every direction.
-    slice = extremes ? nothing : chebyshev_slice(Q, optimizer, atol, c)
+    slice = timed(timings, :chebyshev) do
+        extremes ? nothing : chebyshev_slice(Q, optimizer, atol, c)
+    end
     if slice === nothing
-        points, center, T = extreme_slice(Q, optimizer, atol, c)
-        G, h = reduced_constraints(Q, center, T)
+        points, center, T, G, h = timed(timings, :extremes) do
+            points, center, T = extreme_slice(Q, optimizer, atol, c)
+            (points, center, T, reduced_constraints(Q, center, T)...)
+        end
     else
         center, T, G, h = slice
         points = zeros(n, 0)
     end
-    round!(Val(rounding), rng, S, center, T, G, h, optimizer)
-    check_warmup!(S, center, T, G, h, optimizer)
+    return (; S, c, removed, points, center, T, G, h)
+end
+
+# The rest of `warmup`: round the slice `s` of `warmup_slice` in place by `rounding`, check
+# it, and return the `Warmup` of `P`
+function round_slice!(rng::AbstractRNG, P::Polytope, s, rounding::Symbol, optimizer; timings = nothing)
+    (; S, c, removed, points, center, T, G, h) = s
+    timed(() -> round!(Val(rounding), rng, S, center, T, G, h, optimizer), timings, :rounding)
+    timed(() -> check_warmup!(S, center, T, G, h, optimizer), timings, :check)
     zpoints = isempty(T) ? zeros(0, size(points, 2)) : T \ (points .- center)
     # Ellipsoid rounding maps its last ellipsoid, which lies in the polytope, to the unit ball
     # around `z = 0`, so the ball of radius `minimum(h)` around the center is near the largest.
@@ -387,6 +408,15 @@ function warmup(
 end
 
 warmup(P::Polytope; kwargs...) = warmup(default_rng(), P; kwargs...)
+
+# `f()`, with its time in seconds stored in `timings[name]` unless `timings` is `nothing`
+function timed(f, timings, name::Symbol)
+    timings === nothing && return f()
+    t = time()
+    result = f()
+    timings[name] = time() - t
+    return result
+end
 
 # Round `{z : G z ≤ h}` in place by the method `rounding` of `warmup`
 round!(::Val{:ellipsoid}, rng, S, center, T, G, h, optimizer) = round_polytope!(center, T, G, h; optimizer)
