@@ -84,8 +84,8 @@ use is sampling the interaction strengths of food webs consistent with an equili
   points in atomics after every block of 100, and the chain that finds the interval elapsed
   logs one `@info` for all (compare-and-swap on the last report time), with steps per second
   and the time left from the slowest chain.
-- `src/online.jl`: `OnlineSummary` (Welford means and variances, batch means whose batch size
-  doubles to keep 32 to 64 batches), `diagnostics` of summaries (pooled batch-means MCSE,
+- `src/online.jl`: `OnlineSummary` (Welford means and variances, batch sums whose batch size
+  doubles to keep 64 to 128 batches), `diagnostics` of summaries (pooled lugsail batch-means MCSE,
   Gelman–Rubin R̂), `DrawHistogram` (fixed bins of one or two linear functions), and
   `summarize_until_converged` (rounds of doubling length after a burn-in, each the second
   half of the chains, its halves giving split R̂).
