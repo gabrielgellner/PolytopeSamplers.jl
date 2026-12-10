@@ -14,6 +14,7 @@ setup:
     {{ julia }} -e 'using Pkg; Pkg.Apps.add("Runic"); Pkg.Apps.add(url = "https://github.com/aviatesk/JETLS.jl", rev = "release")'
     {{ julia }} --project -e 'using Pkg; Pkg.instantiate()'
     {{ julia }} --project=examples -e 'using Pkg; Pkg.instantiate()'
+    {{ julia }} --project=benchmark -e 'using Pkg; Pkg.instantiate()'
 
 # Format all Julia files in place with Runic
 fmt:
@@ -39,6 +40,11 @@ docs:
 # Stress tests of convergence and hard geometry (about 10 minutes; not part of ci)
 stress:
     {{ julia }} --project=test test/stress.jl
+
+# Speed tables of docs/src/samplers.md, as markdown on stdout (about an hour; run on a quiet
+# machine). Pass section names to run some: uniform, targets, growth, box
+bench *sections:
+    {{ julia }} --project=benchmark -t 1 benchmark/speed.jl {{ sections }}
 
 # Run every check (format, lint, tests); run before every push and merge
 ci: fmt-check lint test

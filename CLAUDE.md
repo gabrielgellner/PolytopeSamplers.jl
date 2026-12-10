@@ -82,13 +82,18 @@ use is sampling the interaction strengths of food webs consistent with an equili
 - `docs/`: the Documenter.jl manual, a workspace project (`just docs`). Pages in
   `docs/src/` run their `@example` blocks at build time, so a stale example fails the
   build; `checkdocs = :exports` fails it when an exported name is missing from `api.md`.
-  Update the benchmark tables in `samplers.md` when a sampler's performance changes.
+  Update the benchmark tables in `samplers.md` with `just bench` when a sampler's
+  performance changes.
 - `examples/`: worked problems, as a separate project with this package by path and
   standard libraries only. `foodweb_study.jl` builds the webs, biomasses, growth rates and
   polytope of the original study (adapted from FoodWebs.jl v0.9.2, kept free of it so that
   a release never waits on a FoodWebs release), `constrained_foodweb.jl` compares the
   samplers on one web, `foodweb_replicates.jl` runs many webs in parallel threads. The
   docs page `foodwebs.md` includes `foodweb_study.jl` and runs it at build time.
+- `benchmark/speed.jl`: the speed tables of `docs/src/samplers.md` (`just bench`), as a separate
+  project like `examples/`. Every timed run uses one Julia and one BLAS thread, lasts at
+  least 5 s and is repeated 3 times; run it on a quiet machine, as background load changed
+  the timings of identical chains by a factor of 2.
 - The 2018–2019 history of the original prototype is kept in git; the package was rewritten
   in 2026 for Julia 1.13.
 
@@ -138,6 +143,7 @@ just fmt        # format with Runic
 just ci         # formatting check, JETLS lint and tests; run before every push and merge
 just ci-fresh   # the tests with every environment resolved from scratch, before a release
 just stress     # convergence stress tests (about 10 minutes)
+just bench      # speed tables of samplers.md (about an hour, on a quiet machine)
 just docs       # build the documentation
 just example constrained_foodweb
 ```
