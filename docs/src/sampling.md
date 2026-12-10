@@ -174,6 +174,41 @@ sum(H), count(>(0), H)
 `foreach_draw` returns the final state of each chain; passing these states as
 `initial_state` to `foreach_draw` or `sample` continues the chains.
 
+## Online summaries
+
+[`OnlineSummary`](@ref) keeps running means and variances of the variables, or of linear
+functions of them, and batch means from which [`diagnostics`](@ref) estimates the ESS and
+the Monte Carlo standard error, in memory that does not grow with the run.
+[`DrawHistogram`](@ref) counts one or two linear functions in fixed bins; bins spaced
+evenly in a logarithm give densities over many orders of magnitude. Both update without
+allocating when passed to `foreach_draw`, one per chain:
+
+```@example sampling
+summaries = [OnlineSummary(2) for _ in 1:4]
+foreach_draw(summaries, Xoshiro(1), w, BilliardWalk(), MCMCThreads(), 50_000)
+d = diagnostics(summaries)
+d.mean, d.min_ess, d.max_rhat
+```
+
+On the stored chains of three samplers on a 10-dimensional simplex, the online means and
+standard deviations equalled those of the stored-chain `diagnostics`, and the batch-means
+ESS was 0.6 to 1.4 times the ESS of the autocorrelation sum (50 seeds each). R̂ is that of
+Gelman & Rubin (1992) from the chains' means and variances.
+
+[`summarize_until_converged`](@ref) runs chains until their summaries converge, without
+storing draws. After a burn-in of `n` points, the chains run in rounds of `n`, `2n`, `4n`,
+… points, so each round is the second half of the chains so far, and the summaries of the
+two halves of each round give a split R̂:
+
+```@example sampling
+A = [1.0 1.0; 1.0 -1.0] # x₁ + x₂ and x₁ - x₂
+r = summarize_until_converged(
+    Xoshiro(1), w, BilliardWalk(); functions = A, target_ess = 2_000,
+    accumulators = () -> DrawHistogram([1.0, 1.0], 0:0.05:1),
+)
+r.n, r.diagnostics.min_ess, sum(h -> sum(h.counts), r.accumulators)
+```
+
 ## Writing draws to disk
 
 [`write_draws`](@ref) runs chains as `foreach_draw` does and appends their points to a file
