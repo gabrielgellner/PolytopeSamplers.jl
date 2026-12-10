@@ -47,6 +47,10 @@ LeastSquaresTarget
 ```@docs
 sample(::AbstractRNG, ::Polytope, ::PolytopeSampler, ::Integer)
 foreach_draw
+OnlineSummary
+DrawHistogram
+diagnostics(::AbstractVector{OnlineSummary})
+summarize_until_converged
 write_draws
 read_draws
 sample_until_converged

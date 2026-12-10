@@ -80,6 +80,11 @@ use is sampling the interaction strengths of food webs consistent with an equili
   Carlo standard errors per coordinate via MCMCDiagnosticTools.
 - `src/tables.jl`: `drawtable` and `summarytable`, chains and diagnostics as named tuples of
   vectors, which Tables.jl sinks take without a dependency on Tables.jl.
+- `src/online.jl`: `OnlineSummary` (Welford means and variances, batch means whose batch size
+  doubles to keep 32 to 64 batches), `diagnostics` of summaries (pooled batch-means MCSE,
+  Gelman–Rubin R̂), `DrawHistogram` (fixed bins of one or two linear functions), and
+  `summarize_until_converged` (rounds of doubling length after a burn-in, each the second
+  half of the chains, its halves giving split R̂).
 - `src/archive.jl`: `constraint_hash` (SHA-256 of a polytope's constraints), the metadata
   of archives, `split_chains` (a wide table back into chains, shared with `read_draws`),
   and the stubs of `write_archive` and `read_archive`, whose methods are in

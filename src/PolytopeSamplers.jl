@@ -65,6 +65,9 @@ export load_checkpoint, load_warmup, save_checkpoint, save_warmup
 include("adaptive.jl")
 export mmcs, sample_until_converged
 
+include("online.jl")
+export DrawHistogram, OnlineSummary, summarize_until_converged
+
 include("volume.jl")
 export volume
 
