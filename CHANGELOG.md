@@ -2,6 +2,62 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.0] - 2026-12-10
+
+### Breaking Changes
+
+- **adaptive**: Make CoordinateHitAndRun the default sampler of a Target, and update the speed tables
+
+### Bug Fixes
+
+- **warmup**: Solve again by the primal simplex when HiGHS stops at an optimum it does not certify feasible (#150)
+- **sampler**: Reject uniform sampling of the warmup of an unbounded polyhedron (#156)
+- **diagnostics**: Lift the autocorrelation lag cap of 250 from ESS, MCSE and volume ratios (#159)
+- **overlap**: Report a step as lower-dimensional when a phase's body is narrower than atol (#158)
+- **warmup**: Keep inequalities found tight by one program when their slack exceeds atol in x (#157)
+- **crhmc**: Discard the points of the step size's growth phase (#160)
+- **density**: Throw on infinite chords whose density does not fall toward the infinite end (#164)
+- **volume**: Bound the error of a ratio whose points all lie in the next body by the rule of three (#155)
+- **billiard**: Recompute slacks after many reflections and raise the trajectory length to twice the walks' reach, as volesti (#163)
+- **warmup**: Check the center against the linear programs' tolerance and the transform's rank as PolyRound (#165)
+- **volume**: Warn when the search for the last ball ends outside its share window (#166)
+- **rounding**: Keep a valid ellipsoid when the Newton matrix fails, flag capped solves and validate inputs (#162)
+
+### Documentation
+
+- Move overlap and added constraints to their own page, with a food web example
+- Correct citations, the CRHMC ridge comment and the target docstrings found by the reference audit (#169)
+- Add a page for limSolve users, with the bias of xsample's default jump lengths (#173)
+- **sampler**: Record why ACHR does not shrink its warmup points as COBRA does (#168)
+
+### Features
+
+- **lim**: Keep each row's source line, build a polytope of chosen inequalities, and add dimension(w) (#153)
+- **warmup**: Add ranges of linear combinations of the variables and LIM.variable_ranges (#171)
+- **density**: Add LeastSquaresTarget for approximate equations A x ≈ B (#172)
+- **polytope**: Add least_distance, the point of a polytope closest to a given point (#174)
+- **projection**: Add the exact 2D projection of a polytope and LIM.variable_matrix (#203)
+- **benchmark**: Add the script that produces the speed tables of samplers.md (just bench)
+- **streaming**: Add foreach_draw, which hands each kept point of a chain to a function without storing it (#207)
+- **streaming**: Add write_draws and read_draws, which write chains to Arrow streams while sampling (#208)
+- **tables**: Add drawtable and summarytable, chains and diagnostics as Tables.jl tables (#209)
+- **archive**: Add write_archive and read_archive, Parquet archives of runs with metadata to check them (#210)
+- **checkpoint**: Add checkpoints that resume chains with their random streams, and saved warmups (#211)
+- **online**: Add OnlineSummary, DrawHistogram and summarize_until_converged for streamed runs (#212)
+- **progress**: Report progress, steps per second and the time left of long streamed runs (#213)
+
+### Performance
+
+- **polytope**: Build the linear expressions of the linear programs in linear time (#161)
+
+### Refactoring
+
+- Small cleanups from the reference audit (#170)
+
+### Testing
+
+- Require CSV 1 in the test environment
+
 ## [0.8.0] - 2026-12-08
 
 ### Features
