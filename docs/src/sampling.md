@@ -129,3 +129,30 @@ Two of four chains shifted by 0.3 standard deviations along one direction of 200
 reference by more than 0.01 (50 of 50 seeds), while every coordinate's R̂ stays below 1.01.
 On a 282-variable food web the billiard walk ran to 8000 points per chain with this rule,
 against 2000 for the coordinates' R̂ alone, whose chains exceeded the reference by 0.057.
+
+## Streaming draws to a function
+
+`sample` stores every kept point, and `AbstractMCMC.steps` allocates a transition for each.
+A run that only needs summaries of its draws, such as a histogram of a few linear functions
+of the variables, can instead hand each point to a function with [`foreach_draw`](@ref).
+It takes the steps of `sample`, so the same `rng` gives the same points. The steps allocate
+nothing, and the run stores nothing beyond what the function keeps, so its length is
+bounded by time alone.
+
+The function receives the chain's own buffer, overwritten by the next step: reduce it, or
+`copy` it to keep it. With `MCMCThreads()`, pass one function per chain. Each runs on its
+chain's task only, so it needs no lock, and the results are merged after the run. Here
+four chains count the draws of `x₁ + x₂` and `x₁ - x₂` in a 20 × 20 grid of bins:
+
+```@example sampling
+edges_sum, edges_diff = range(0, 1; length = 21), range(-1, 1; length = 21)
+bin(e, v) = clamp(searchsortedlast(e, v), 1, length(e) - 1)
+counts = [zeros(Int, 20, 20) for _ in 1:4]
+count_draw(H) = x -> (H[bin(edges_sum, x[1] + x[2]), bin(edges_diff, x[1] - x[2])] += 1)
+states = foreach_draw(count_draw.(counts), Xoshiro(1), w, BilliardWalk(), MCMCThreads(), 100_000)
+H = sum(counts)
+sum(H), count(>(0), H)
+```
+
+`foreach_draw` returns the final state of each chain; passing these states as
+`initial_state` to `foreach_draw` or `sample` continues the chains.
