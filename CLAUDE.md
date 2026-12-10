@@ -107,8 +107,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
 - `test/`: one test file per source file. Workspace project with the test-only dependencies.
 - `docs/`: the Documenter.jl manual, a workspace project (`just docs`). Pages in
   `docs/src/` run their `@example` blocks at build time, so a stale example fails the
-  build; `checkdocs = :exports` fails it when an exported name is missing from `api.md`.
-  Update the benchmark tables in `samplers.md` with `just bench` when a sampler's
+  build; `checkdocs = :exports` fails it when an exported name is missing from the API
+  reference, one page per section in `docs/src/api/` (Documenter warns at 100 KiB per
+  page and fails at 200 KiB). Update the benchmark tables in `samplers.md` with `just bench` when a sampler's
   performance changes.
 - `examples/`: worked problems, as a separate project with this package by path and
   standard libraries only. `foodweb_study.jl` builds the webs, biomasses, growth rates and
