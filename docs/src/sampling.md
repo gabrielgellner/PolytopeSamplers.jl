@@ -227,3 +227,29 @@ a.metadata["polytope_sha256"] == PolytopeSamplers.constraint_hash(P)
 The Arrow stream of a long run converts when the run ends, as above:
 `write_archive(parquet_path, r.chains; r.names, r.iterations, r.stats, model, r.metadata)`
 with `r = read_draws(arrow_path)`.
+
+## Checkpoints and saved warmups
+
+A run of hours or days survives interruption with checkpoints. `checkpoint = dir` makes
+[`foreach_draw`](@ref) and [`write_draws`](@ref) save each chain's state and random number
+generator to `dir` every `checkpoint_every` kept points, through a temporary file and a
+rename, so a crash during the write leaves the last checkpoint. `resume = dir`, with the
+same arguments otherwise, continues the chains, and the points then equal those of an
+uninterrupted run:
+
+```@example sampling
+dir = mktempdir()
+first_part = joinpath(dir, "part1.arrow")
+write_draws(first_part, Xoshiro(1), w, BilliardWalk(), MCMCThreads(), 5_000, 4; checkpoint = dir, checkpoint_every = 1_000)
+# `resume` continues the chains into a new file; here it also extends them to 10 000 points
+second_part = joinpath(dir, "part2.arrow")
+write_draws(second_part, Xoshiro(1), w, BilliardWalk(), MCMCThreads(), 10_000, 4; resume = dir)
+r = read_draws([first_part, second_part])
+size.(r.chains)
+```
+
+[`save_warmup`](@ref) and [`load_warmup`](@ref) keep the warmup of a large polytope, whose
+linear programs and rounding can take minutes, for later runs; `load_warmup(path;
+polytope = P)` checks that the file belongs to `P`. Checkpoints and warmups are files of
+Julia's Serialization standard library, read by the same versions of Julia and
+PolytopeSamplers.

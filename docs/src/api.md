@@ -57,6 +57,10 @@ summarytable
 write_archive
 read_archive
 PolytopeSamplers.constraint_hash
+save_checkpoint
+load_checkpoint
+save_warmup
+load_warmup
 volume
 retained_fraction
 ```
