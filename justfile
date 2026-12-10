@@ -46,6 +46,11 @@ stress:
 bench *sections:
     {{ julia }} --project=benchmark -t 1 benchmark/speed.jl {{ sections }}
 
+# Time and memory of warmup and sampling on food webs of growing size, as markdown on stdout
+# (hours at S = 200; run on a quiet machine). Pass sizes to run some: just bench-scaling 15 30
+bench-scaling *sizes:
+    {{ julia }} --project=benchmark benchmark/scaling.jl {{ sizes }}
+
 # Run every check (format, lint, tests); run before every push and merge
 ci: fmt-check lint test
 
