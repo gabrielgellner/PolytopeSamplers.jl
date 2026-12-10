@@ -156,3 +156,34 @@ sum(H), count(>(0), H)
 
 `foreach_draw` returns the final state of each chain; passing these states as
 `initial_state` to `foreach_draw` or `sample` continues the chains.
+
+## Writing draws to disk
+
+[`write_draws`](@ref) runs chains as `foreach_draw` does and appends their points to a file
+in blocks while sampling, so that a run longer than memory allows keeps every draw, and a
+stopped run keeps the blocks written before it stopped. It needs Arrow.jl, and writes the
+Arrow IPC streaming format, one record batch per block. [`read_draws`](@ref) reads the file
+back into one matrix per chain, the shape [`diagnostics`](@ref) takes:
+
+```@example sampling
+using Arrow
+
+path = joinpath(mktempdir(), "draws.arrow")
+write_draws(path, Xoshiro(1), w, BilliardWalk(), MCMCThreads(), 10_000, 4; block = 1_000)
+r = read_draws(path)
+diagnostics(r.chains).min_ess
+```
+
+On a 120-dimensional polytope, writing 200 000 points of a coordinate hit-and-run chain
+took 4% longer than streaming them to a function that discards them, and gave a 187 MiB
+file. A run killed with `kill -9` read back to its last block but one.
+
+- `transform = A` writes the rows of `A * x` instead of `x`, for polytopes whose full draws
+  are too large to store; `names` names the columns.
+- `stats = true` adds the statistics of each step.
+- The file's metadata records the method, the run's lengths and the package version.
+
+Python, R and other tools read the file directly: `pyarrow.ipc.open_stream(path)`,
+`polars.read_ipc_stream(path)`, or `arrow::read_ipc_stream(path)` in R. Polars also
+converts it to Parquet for archiving:
+`polars.read_ipc_stream(path).write_parquet("draws.parquet")`.

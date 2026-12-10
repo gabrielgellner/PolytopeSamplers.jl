@@ -44,7 +44,7 @@ export ACHR, BilliardWalk, CoordinateHitAndRun, CRHMC, DikinWalk, HitAndRun, Vai
 export MCMCDistributed, MCMCSerial, MCMCThreads, sample
 
 include("streaming.jl")
-export foreach_draw
+export foreach_draw, read_draws, write_draws
 public AbstractHitAndRun, PolytopeSampler
 
 include("diagnostics.jl")
@@ -58,5 +58,13 @@ export volume
 
 include("overlap.jl")
 export retained_fraction
+
+# A hint for `write_draws` and `read_draws` without their extension
+function __init__()
+    Base.Experimental.register_error_hint(MethodError) do io, exc, _, _
+        exc.f in (write_draws, read_draws) && print(io, "\n$(exc.f) needs Arrow.jl: run `using Arrow`.")
+    end
+    return
+end
 
 end

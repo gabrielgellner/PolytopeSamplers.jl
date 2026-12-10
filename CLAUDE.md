@@ -59,7 +59,10 @@ use is sampling the interaction strengths of food webs consistent with an equili
   above `step!`).
 - `src/streaming.jl`: `foreach_draw`, which runs the steps of `sample` and hands each kept
   point (the state's buffer) to a function, for one chain or one function per chain of an
-  ensemble, and returns the final states.
+  ensemble, and returns the final states; `foreach_state` passes the state instead. The
+  stubs of `write_draws` and `read_draws`, whose methods are in
+  `ext/PolytopeSamplersArrowExt.jl` (loaded with Arrow): chains append blocks of points to
+  an Arrow IPC stream under a lock, and the file is closed in a `finally`.
 - `src/adaptive.jl`: `sample_until_converged` (chains lengthened until ESS and R̂ targets, thinned to bound memory)
   and `mmcs`.
 - `src/volume.jl`: `volume`, multiphase Monte Carlo with cooling balls (schedule adapted from

@@ -18,13 +18,16 @@ Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [weakdeps]
+Arrow = "69666777-d1a9-59fb-9406-91d4454c9d45"
 MCMCChains = "c7f686f2-ff18-58e9-bc7b-31028e88f75d"
 
 [extensions]
+PolytopeSamplersArrowExt = "Arrow"
 PolytopeSamplersMCMCChainsExt = "MCMCChains"
 
 [compat]
 AbstractMCMC = "5"
+Arrow = "2.8"
 FFTW = "1"
 HiGHS = "1"
 JuMP = "1"
