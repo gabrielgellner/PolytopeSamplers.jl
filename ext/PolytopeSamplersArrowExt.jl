@@ -3,8 +3,8 @@ module PolytopeSamplersArrowExt
 using AbstractMCMC: AbstractMCMC, AbstractMCMCEnsemble
 using Arrow: Arrow
 using LinearAlgebra: mul!
-using PolytopeSamplers: PolytopeSamplers, PolytopeSampler, SamplingModel, chain_state, foreach_state,
-    geometry, split_chains
+using PolytopeSamplers: PolytopeSamplers, PolytopeSampler, SamplingModel, chain_state, checkpoint_draws,
+    foreach_state, geometry, split_chains
 using Random: AbstractRNG, default_rng
 
 # The Arrow stream of a run, shared by its chains. `closed` stops chains still running
@@ -84,7 +84,7 @@ end
 function write_chains(
         path, rng, model, method, ensemble, n, nchains;
         block::Integer = 1000, names = nothing, transform = nothing, stats::Bool = false,
-        discard_initial::Integer = 0, thinning::Integer = 1, kwargs...,
+        discard_initial::Integer = 0, thinning::Integer = 1, resume = nothing, kwargs...,
     )
     nvars = length(geometry(model).center)
     transform === nothing || size(transform, 2) == nvars ||
@@ -106,11 +106,13 @@ function write_chains(
     writers = [
         BlockWriter(
             output, j, [value_names; collect(keys(statistics))], A, Matrix{Float64}(undef, nvalues, block),
-            stats ? Vector{typeof(statistics)}(undef, block) : nothing, discard_initial + 1, thinning, 0, 0,
+            stats ? Vector{typeof(statistics)}(undef, block) : nothing, discard_initial + 1, thinning, 0,
+            # a resumed chain numbers its points after those of its checkpoint
+            resume === nothing ? 0 : checkpoint_draws(resume, j),
         ) for j in 1:nchains
     ]
     try
-        args = (; discard_initial, thinning, kwargs...)
+        args = (; discard_initial, thinning, resume, kwargs...)
         return if ensemble === nothing
             [foreach_state(only(writers), rng, model, method, n; args...)]
         else
@@ -127,6 +129,26 @@ function write_chains(
         close(output.writer)
         close(io)
     end
+end
+
+# The files of a run and of its resumed parts, as one run: points kept in more than one file
+# (written after a chain's last checkpoint, then again on resuming) appear once
+function PolytopeSamplers.read_draws(paths::AbstractVector{<:AbstractString})
+    parts = map(PolytopeSamplers.read_draws, paths)
+    first_part = first(parts)
+    nchains = maximum(length(p.chains) for p in parts)
+    chains, iterations = Matrix{Float64}[], Vector{Int}[]
+    stats = first_part.stats === nothing ? nothing : NamedTuple[]
+    for j in 1:nchains
+        have = [p for p in parts if j <= length(p.chains)]
+        it = reduce(vcat, [p.iterations[j] for p in have])
+        keep = unique(i -> it[i], sortperm(it))
+        push!(iterations, it[keep])
+        push!(chains, reduce(hcat, [p.chains[j] for p in have])[:, keep])
+        stats === nothing ||
+            push!(stats, map((v...) -> reduce(vcat, v)[keep], (p.stats[j] for p in have)...))
+    end
+    return (; chains, iterations, first_part.names, stats, first_part.metadata)
 end
 
 function PolytopeSamplers.read_draws(path::AbstractString)

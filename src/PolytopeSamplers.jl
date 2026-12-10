@@ -14,6 +14,7 @@ using JuMP: @constraint, @objective, @variable, AffExpr, DUAL_INFEASIBLE, FEASIB
 using LinearAlgebra: Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, svdvals, transpose!
 using SHA: SHA2_256_CTX, digest!, update!
+using Serialization: deserialize, serialize
 using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!, seed!
 # FFTW implements the FFTs of MCMCDiagnosticTools' FFTAutocovMethod
 using FFTW: FFTW
@@ -57,6 +58,9 @@ export drawtable, summarytable
 include("archive.jl")
 export read_archive, write_archive
 public constraint_hash
+
+include("checkpoint.jl")
+export load_checkpoint, load_warmup, save_checkpoint, save_warmup
 
 include("adaptive.jl")
 export mmcs, sample_until_converged

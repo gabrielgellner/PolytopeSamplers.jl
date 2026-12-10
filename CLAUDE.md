@@ -84,6 +84,11 @@ use is sampling the interaction strengths of food webs consistent with an equili
   of archives, `split_chains` (a wide table back into chains, shared with `read_draws`),
   and the stubs of `write_archive` and `read_archive`, whose methods are in
   `ext/PolytopeSamplersParquet2Ext.jl` (loaded with Parquet2): one row group per chain.
+- `src/checkpoint.jl`: `save_checkpoint` and `load_checkpoint` (the arrays and counters of a
+  chain state with its RNG, restored into a new state of the model), `save_warmup` and
+  `load_warmup` (Base types only; the cache's lock and optimizer are rebuilt), written
+  atomically through a temporary file and a rename. `foreach_state` takes `checkpoint` and
+  `resume` directories, one `chain$j.jls` file per chain.
 - `ext/PolytopeSamplersMCMCChainsExt.jl`: `bundle_samples` for `chain_type =
   MCMCChains.Chains`, loaded with MCMCChains, with each step's `getstats` in `internals`.
   A new sampler state implements `getparams` and `getstats`.

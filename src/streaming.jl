@@ -6,7 +6,8 @@
 
 """
     foreach_draw(f, [rng], model, method, n; discard_initial = 0, thinning = 1,
-                 initial_params = nothing, initial_state = nothing)
+                 initial_params = nothing, initial_state = nothing, checkpoint = nothing,
+                 checkpoint_every = 10_000, resume = nothing)
     foreach_draw(fs::AbstractVector, [rng], model, method, ensemble, n; kwargs...)
 
 Run a chain of `method` on `model`, a [`Warmup`](@ref) or a [`Target`](@ref), and call
@@ -31,6 +32,15 @@ Returns the final state of the chain (a vector of states with an ensemble). Pass
 the first kept point of the continued chain comes `discard_initial + 1` steps after the
 state, so `discard_initial = thinning - 1` keeps the spacing of the earlier draws. As with
 `sample`, the chain continues from a copy of `initial_state`.
+
+With `checkpoint`, a directory, each chain `j` saves its state, its random number
+generator and the number of points kept to `chain\$j.jls` there ([`save_checkpoint`](@ref))
+every `checkpoint_every` kept points and at the end. `resume`, such a directory, continues
+each chain from its checkpoint with the same `n`, `discard_initial` and `thinning`, so that
+the points kept before the checkpoint followed by those of the resumed run are the points
+of the uninterrupted run. Points kept after the last checkpoint and before the
+interruption come again. With an ensemble, pass the same `rng` as the interrupted run: a
+chain that stopped before its first checkpoint starts again from its seed.
 
 # Examples
 ```julia
@@ -82,25 +92,58 @@ end
 function foreach_state(
         g, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
-        initial_state = nothing,
+        initial_state = nothing, checkpoint = nothing, checkpoint_every::Integer = 10_000,
+        resume = nothing, chain::Integer = 1, missing_ok::Bool = false,
     )
     check_draw_args(n, discard_initial, thinning)
+    checkpoint_every >= 1 || throw(ArgumentError("checkpoint_every must be positive, got $checkpoint_every"))
     initial_state === nothing || initial_params === nothing ||
         throw(ArgumentError("pass initial_params or initial_state, not both"))
-    c = if initial_state === nothing
+    resume === nothing || (initial_state === nothing && initial_params === nothing) ||
+        throw(ArgumentError("a resumed chain continues from its checkpoint; pass no initial_params or initial_state"))
+    start = 0
+    # a chain of an ensemble that stopped before its first checkpoint starts again
+    if resume !== nothing && !isfile(checkpoint_file(resume, chain))
+        missing_ok || throw(ArgumentError("$resume holds no checkpoint of chain $chain"))
+        resume = nothing
+    end
+    c = if resume !== nothing
+        saved = load_checkpoint(checkpoint_file(resume, chain), model)
+        saved.method == method ||
+            throw(ArgumentError("the checkpoint is of $(saved.method), not $method"))
+        rng, start = saved.rng, saved.draws
+        saved.state
+    elseif initial_state === nothing
         # `sample`'s first step from a new state, which `skip!` and `step!` below take
         start_state(method, model, something(initial_params, rng))
     else
         copy_state(initial_state)
     end
-    return run_draws!(g, rng, c, n, discard_initial, thinning)
+    save = if checkpoint === nothing
+        nothing
+    else
+        mkpath(checkpoint)
+        file = checkpoint_file(checkpoint, chain)
+        (c, rng, draws) -> save_checkpoint(file, c, rng; draws)
+    end
+    return run_draws!(g, rng, c, n, discard_initial, thinning; start, save, every = checkpoint_every)
+end
+
+# The checkpoint file of chain `j` in the directory `dir`
+checkpoint_file(dir, j) = joinpath(dir, "chain$j.jls")
+
+# The points a chain kept by its checkpoint in `dir`, for writers that number them; 0 when
+# the chain stopped before its first checkpoint
+function checkpoint_draws(dir, j)
+    file = checkpoint_file(dir, j)
+    return isfile(file) ? open(deserialize, file).draws : 0
 end
 
 function foreach_state(
         gs::AbstractVector, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler,
         ensemble::AbstractMCMCEnsemble, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
-        initial_state = nothing,
+        initial_state = nothing, kwargs...,
     )
     ensemble isa Union{MCMCThreads, MCMCSerial} ||
         throw(ArgumentError("streamed chains run with MCMCThreads() or MCMCSerial(); the functions of MCMCDistributed() chains would run on other processes"))
@@ -111,6 +154,9 @@ function foreach_state(
             throw(ArgumentError("$name must hold one entry per chain, $nchains, got $(length(v))"))
     end
     check_draw_args(n, discard_initial, thinning)
+    resume = get(kwargs, :resume, nothing)
+    resume === nothing || any(j -> isfile(checkpoint_file(resume, j)), 1:nchains) ||
+        throw(ArgumentError("$resume holds no checkpoints of these chains"))
     # AbstractMCMC's seeds for the chains of an ensemble, so that the chains are those of
     # `sample`
     seeds = rand(rng, UInt, nchains)
@@ -118,7 +164,8 @@ function foreach_state(
         gs[j], seed!(copy(rng), seeds[j]), model, method, n;
         discard_initial, thinning,
         initial_params = initial_params === nothing ? nothing : initial_params[j],
-        initial_state = initial_state === nothing ? nothing : initial_state[j],
+        initial_state = initial_state === nothing ? nothing : initial_state[j], chain = j,
+        missing_ok = true, kwargs...,
     )
     ensemble isa MCMCSerial && return map(chain, 1:nchains)
     tasks = [Threads.@spawn(chain(j)) for j in 1:nchains]
@@ -149,19 +196,32 @@ const CHECK_EVERY = 10_000
 # then `n` points `thinning` steps apart. From a new state these are the moves of
 # `AbstractMCMC.step` with `inner_discard_initial` and `inner_thinning`, and from a
 # continued state those of AbstractMCMC's loop, which runs `discard_initial` steps before
-# the first kept one.
-function run_draws!(g::G, rng::AbstractRNG, c, n, discard_initial, thinning) where {G}
-    skip!(rng, c, discard_initial)
-    step!(rng, c)
-    check_state(c)
-    g(c)
-    done = 1
+# the first kept one. A chain resumed from a checkpoint has kept `start` points and keeps
+# the others `thinning` steps apart. `save(c, rng, done)`, unless `nothing`, writes a
+# checkpoint every `every` points and at the end.
+function run_draws!(
+        g::G, rng::AbstractRNG, c, n, discard_initial, thinning;
+        start = 0, save = nothing, every = CHECK_EVERY,
+    ) where {G}
+    done = start
+    if done == 0
+        skip!(rng, c, discard_initial)
+        step!(rng, c)
+        check_state(c)
+        g(c)
+        done = 1
+        save === nothing || done % every == 0 && save(c, rng, done)
+    end
     while done < n
         block = min(CHECK_EVERY, n - done)
+        save === nothing || (block = min(block, every - done % every))
         draws!(g, rng, c, block, thinning)
         check_state(c)
         done += block
+        save === nothing || done % every == 0 && save(c, rng, done)
     end
+    # the end of the run, unless it was the last checkpoint
+    save === nothing || done % every == 0 || save(c, rng, done)
     return c
 end
 
@@ -205,12 +265,15 @@ arrow package (`read_ipc_stream`) read the file too.
 
 Returns the final state of the chain (a vector of states with an ensemble), as
 [`foreach_draw`](@ref) does; with the same `rng`, the points are those of
-[`sample`](@ref).
+[`sample`](@ref). `checkpoint`, `checkpoint_every` and `resume` work as for `foreach_draw`.
+A resumed run writes to a new file, numbering its points after those of the checkpoints;
+`read_draws([path1, path2])` reads the files as one run.
 """
 function write_draws end
 
 """
     read_draws(path)
+    read_draws(paths::AbstractVector)
 
 Read a file written by [`write_draws`](@ref). Returns a named tuple: `chains`, one matrix
 per chain with a point per column, the shape [`diagnostics`](@ref) takes; `iterations`, the
@@ -220,5 +283,8 @@ step of each point; `names`, of the rows; `stats`, one named tuple of vectors pe
 A file whose run was stopped holds its chains' complete blocks, so the chains may differ
 in length; `diagnostics` needs them of equal length:
 `m = minimum(size.(r.chains, 2)); diagnostics([X[:, 1:m] for X in r.chains])`.
+
+Given several files, the parts of a run resumed from checkpoints, returns them as one run,
+with each point once.
 """
 function read_draws end
