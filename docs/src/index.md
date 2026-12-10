@@ -71,3 +71,17 @@ size(X)
   package's, and explains why `xsample`'s default jump lengths bias its samples.
 - [Overlap and added constraints](@ref) measures the share of a polytope that added
   constraints keep, and the overlap of two polytopes.
+
+## Changes from the 2019 version (HRMCMC.jl)
+
+- `ACHRSampler(problem)` and `hr_sample!(sampler, n)` are replaced by
+  `sample(rng, warmup(P), ACHR(), n)`. The problem `E * α + r = 0, L * α >= 0`
+  is `Polytope(lower, upper; C = E, d = -r, A = -L, b = zeros(size(L, 1)))`.
+- `n` is now the number of points returned; the chain runs
+  `discard_initial + (n - 1) * thinning + 1` steps.
+- Plain hit-and-run drew its directions from the positive orthant of the nullspace, as
+  `rand` replaced `randn`; it now draws them uniformly from the sphere.
+- The step bounded each coordinate by `(1 - tol) * bound`, which loosens negative bounds; it
+  now clamps slacks at zero.
+- GLPK and Gurobi are replaced by HiGHS, and RecursiveArrayTools, Distributions and
+  Parameters are no longer dependencies.
