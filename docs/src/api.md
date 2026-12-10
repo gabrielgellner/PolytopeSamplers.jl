@@ -54,6 +54,9 @@ mmcs
 diagnostics
 drawtable
 summarytable
+write_archive
+read_archive
+PolytopeSamplers.constraint_hash
 volume
 retained_fraction
 ```

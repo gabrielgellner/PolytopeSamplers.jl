@@ -204,3 +204,26 @@ Python, R and other tools read the file directly: `pyarrow.ipc.open_stream(path)
 `polars.read_ipc_stream(path)`, or `arrow::read_ipc_stream(path)` in R. Polars also
 converts it to Parquet for archiving:
 `polars.read_ipc_stream(path).write_parquet("draws.parquet")`.
+
+## Archiving runs
+
+Parquet suits keeping finished runs: it compresses by column and every data tool reads it.
+[`write_archive`](@ref) writes chains to a Parquet file, one row group per chain, with
+metadata to check and reproduce the run: your own entries (the method, seeds, thinning),
+the package and Julia versions, the smallest ESS and largest R̂, and, given the model, the
+polytope's sizes, a SHA-256 of its constraints ([`PolytopeSamplers.constraint_hash`](@ref))
+and the warmup's dimension and rounding. It needs Parquet2.jl. [`read_archive`](@ref)
+reads the chains back and, given a polytope, checks that the archive comes from it:
+
+```@example sampling
+using Parquet2
+
+archive = joinpath(mktempdir(), "run.parquet")
+write_archive(archive, r.chains; model = w, r.metadata)
+a = read_archive(archive; model = P)
+a.metadata["polytope_sha256"] == PolytopeSamplers.constraint_hash(P)
+```
+
+The Arrow stream of a long run converts when the run ends, as above:
+`write_archive(parquet_path, r.chains; r.names, r.iterations, r.stats, model, r.metadata)`
+with `r = read_draws(arrow_path)`.
