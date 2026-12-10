@@ -50,6 +50,9 @@ public AbstractHitAndRun, PolytopeSampler
 include("diagnostics.jl")
 export diagnostics
 
+include("tables.jl")
+export drawtable, summarytable
+
 include("adaptive.jl")
 export mmcs, sample_until_converged
 
