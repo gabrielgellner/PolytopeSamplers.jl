@@ -13,7 +13,7 @@ using JuMP: @constraint, @objective, @variable, AffExpr, DUAL_INFEASIBLE, FEASIB
     termination_status, time_limit_sec, unsafe_backend, value
 using LinearAlgebra: Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, svdvals, transpose!
-using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!
+using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!, seed!
 # FFTW implements the FFTs of MCMCDiagnosticTools' FFTAutocovMethod
 using FFTW: FFTW
 using MCMCDiagnosticTools: FFTAutocovMethod, ess_rhat, mcse
@@ -42,6 +42,9 @@ include("barrier.jl")
 include("crhmc.jl")
 export ACHR, BilliardWalk, CoordinateHitAndRun, CRHMC, DikinWalk, HitAndRun, VaidyaWalk
 export MCMCDistributed, MCMCSerial, MCMCThreads, sample
+
+include("streaming.jl")
+export foreach_draw
 public AbstractHitAndRun, PolytopeSampler
 
 include("diagnostics.jl")

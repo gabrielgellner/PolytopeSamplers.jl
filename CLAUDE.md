@@ -57,6 +57,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
 - `src/barrier.jl`: `DikinWalk` and `VaidyaWalk`, Metropolis-filtered barrier walks (adapted
   from polytopewalk, whose proposal draws with the wrong Cholesky factor; see the comment
   above `step!`).
+- `src/streaming.jl`: `foreach_draw`, which runs the steps of `sample` and hands each kept
+  point (the state's buffer) to a function, for one chain or one function per chain of an
+  ensemble, and returns the final states.
 - `src/adaptive.jl`: `sample_until_converged` (chains lengthened until ESS and R̂ targets, thinned to bound memory)
   and `mmcs`.
 - `src/volume.jl`: `volume`, multiphase Monte Carlo with cooling balls (schedule adapted from
