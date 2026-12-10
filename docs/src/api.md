@@ -52,6 +52,8 @@ read_draws
 sample_until_converged
 mmcs
 diagnostics
+drawtable
+summarytable
 volume
 retained_fraction
 ```

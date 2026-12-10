@@ -79,6 +79,23 @@ polytope, or at the point given by `initial_params` (one per chain with an ensem
 single chain can look converged while it has explored only part of the polytope, so run at
 least four.
 
+## Tables
+
+[`drawtable`](@ref) turns chains into a table with the columns `chain`, `iteration` and
+one per variable, and [`summarytable`](@ref) turns the results of `diagnostics` into one
+row per variable. Both return a named tuple of vectors, which every Tables.jl sink takes:
+`CSV.write`, `Arrow.write`, `DataFrame`, DuckDB. `long = true` gives one row per point and
+variable (`chain`, `iteration`, `variable`, `value`), for plotting and grouped summaries.
+
+```@example sampling
+t = drawtable(chains; names = ["x₁", "x₂"])
+keys(t), length(t.chain)
+```
+
+```@example sampling
+summarytable(diagnostics(chains); names = ["x₁", "x₂"])
+```
+
 ## Sampling until converged
 
 [`sample_until_converged`](@ref) automates the usual protocol: run several chains, discard
