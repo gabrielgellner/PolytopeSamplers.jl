@@ -80,6 +80,10 @@ use is sampling the interaction strengths of food webs consistent with an equili
   Carlo standard errors per coordinate via MCMCDiagnosticTools.
 - `src/tables.jl`: `drawtable` and `summarytable`, chains and diagnostics as named tuples of
   vectors, which Tables.jl sinks take without a dependency on Tables.jl.
+- `src/progress.jl`: progress of streamed runs (`progress` keyword): chains store their kept
+  points in atomics after every block of 100, and the chain that finds the interval elapsed
+  logs one `@info` for all (compare-and-swap on the last report time), with steps per second
+  and the time left from the slowest chain.
 - `src/online.jl`: `OnlineSummary` (Welford means and variances, batch means whose batch size
   doubles to keep 32 to 64 batches), `diagnostics` of summaries (pooled batch-means MCSE,
   Gelman–Rubin R̂), `DrawHistogram` (fixed bins of one or two linear functions), and

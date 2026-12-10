@@ -7,7 +7,7 @@
 """
     foreach_draw(f, [rng], model, method, n; discard_initial = 0, thinning = 1,
                  initial_params = nothing, initial_state = nothing, checkpoint = nothing,
-                 checkpoint_every = 10_000, resume = nothing)
+                 checkpoint_every = 10_000, resume = nothing, progress = false)
     foreach_draw(fs::AbstractVector, [rng], model, method, ensemble, n; kwargs...)
 
 Run a chain of `method` on `model`, a [`Warmup`](@ref) or a [`Target`](@ref), and call
@@ -32,6 +32,12 @@ Returns the final state of the chain (a vector of states with an ensemble). Pass
 the first kept point of the continued chain comes `discard_initial + 1` steps after the
 state, so `discard_initial = thinning - 1` keeps the spacing of the earlier draws. As with
 `sample`, the chain continues from a copy of `initial_state`.
+
+With `progress = true`, or a number of seconds between reports (`true` is 10), the run logs
+its progress through the logging system (`@info`), which a run in the background sends to
+its log: the points kept by each chain, their steps per second, and the time left, set by
+the slowest chain when the chains run in parallel. On machines with performance and
+efficiency cores the chains run at different speeds; see the guide to parallel sampling.
 
 With `checkpoint`, a directory, each chain `j` saves its state, its random number
 generator and the number of points kept to `chain\$j.jls` there ([`save_checkpoint`](@ref))
@@ -93,7 +99,8 @@ function foreach_state(
         g, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
         initial_state = nothing, checkpoint = nothing, checkpoint_every::Integer = 10_000,
-        resume = nothing, chain::Integer = 1, missing_ok::Bool = false,
+        resume = nothing, progress = false, chain::Integer = 1, missing_ok::Bool = false,
+        tracker = nothing, final_report::Bool = true,
     )
     check_draw_args(n, discard_initial, thinning)
     checkpoint_every >= 1 || throw(ArgumentError("checkpoint_every must be positive, got $checkpoint_every"))
@@ -126,7 +133,12 @@ function foreach_state(
         file = checkpoint_file(checkpoint, chain)
         (c, rng, draws) -> save_checkpoint(file, c, rng; draws)
     end
-    return run_draws!(g, rng, c, n, discard_initial, thinning; start, save, every = checkpoint_every)
+    every = progress_interval(progress)
+    own = tracker === nothing && every !== nothing
+    own && (tracker = Progress(1, n, thinning, false, every))
+    c = run_draws!(g, rng, c, n, discard_initial, thinning; start, save, every = checkpoint_every, tracker, chain)
+    own && final_report && log_progress(tracker, time(); final = true)
+    return c
 end
 
 # The checkpoint file of chain `j` in the directory `dir`
@@ -143,7 +155,7 @@ function foreach_state(
         gs::AbstractVector, rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler,
         ensemble::AbstractMCMCEnsemble, n::Integer;
         discard_initial::Integer = 0, thinning::Integer = 1, initial_params = nothing,
-        initial_state = nothing, kwargs...,
+        initial_state = nothing, progress = false, final_report::Bool = true, kwargs...,
     )
     ensemble isa Union{MCMCThreads, MCMCSerial} ||
         throw(ArgumentError("streamed chains run with MCMCThreads() or MCMCSerial(); the functions of MCMCDistributed() chains would run on other processes"))
@@ -160,13 +172,22 @@ function foreach_state(
     # AbstractMCMC's seeds for the chains of an ensemble, so that the chains are those of
     # `sample`
     seeds = rand(rng, UInt, nchains)
+    every = progress_interval(progress)
+    tracker = every === nothing ? nothing : Progress(nchains, n, thinning, ensemble isa MCMCSerial, every)
     chain(j) = foreach_state(
         gs[j], seed!(copy(rng), seeds[j]), model, method, n;
         discard_initial, thinning,
         initial_params = initial_params === nothing ? nothing : initial_params[j],
         initial_state = initial_state === nothing ? nothing : initial_state[j], chain = j,
-        missing_ok = true, kwargs...,
+        missing_ok = true, tracker, kwargs...,
     )
+    states = run_chains(chain, nchains, ensemble)
+    tracker === nothing || !final_report || log_progress(tracker, time(); final = true)
+    return states
+end
+
+# The results of `chain(j)` for each chain, on separate tasks with `MCMCThreads()`
+function run_chains(chain, nchains, ensemble)
     ensemble isa MCMCSerial && return map(chain, 1:nchains)
     tasks = [Threads.@spawn(chain(j)) for j in 1:nchains]
     # every chain stops before the error of one is thrown, so that no chain still calls its
@@ -201,7 +222,7 @@ const CHECK_EVERY = 10_000
 # checkpoint every `every` points and at the end.
 function run_draws!(
         g::G, rng::AbstractRNG, c, n, discard_initial, thinning;
-        start = 0, save = nothing, every = CHECK_EVERY,
+        start = 0, save = nothing, every = CHECK_EVERY, tracker = nothing, chain = 1,
     ) where {G}
     done = start
     if done == 0
@@ -212,13 +233,16 @@ function run_draws!(
         done = 1
         save === nothing || done % every == 0 && save(c, rng, done)
     end
+    tracker === nothing || report!(tracker, chain, done, start)
     while done < n
         block = min(CHECK_EVERY, n - done)
         save === nothing || (block = min(block, every - done % every))
+        tracker === nothing || (block = min(block, PROGRESS_BLOCK))
         draws!(g, rng, c, block, thinning)
         check_state(c)
         done += block
         save === nothing || done % every == 0 && save(c, rng, done)
+        tracker === nothing || report!(tracker, chain, done, start)
     end
     # the end of the run, unless it was the last checkpoint
     save === nothing || done % every == 0 || save(c, rng, done)

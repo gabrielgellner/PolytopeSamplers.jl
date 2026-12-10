@@ -184,7 +184,7 @@ end
 """
     summarize_until_converged([rng], model, method = default_method(model);
         target_ess = 1000, max_rhat = 1.01, nchains = 4, n = 1000, max_n = 10^9,
-        thinning = 1, functions = nothing, accumulators = nothing)
+        thinning = 1, functions = nothing, accumulators = nothing, progress = false)
 
 Run `nchains` chains until their summaries converge, as [`sample_until_converged`](@ref)
 does, without storing the draws, for runs too long to keep. Each chain runs in rounds: a
@@ -194,6 +194,10 @@ chain, of the variables or of the rows of `functions * x`, give the ESS and the 
 ([`diagnostics`](@ref)). Rounds stop when the smallest ESS reaches `target_ess` and the
 largest R̂ is below `max_rhat`, or before a round would keep more than `max_n` points per
 chain, with a warning.
+
+With `progress = true` (or a number of seconds between reports), each round logs its
+progress as [`foreach_draw`](@ref) does, and its smallest ESS, largest R̂ and effective
+draws per second when it ends.
 
 `accumulators`, a function of no arguments returning a callable, such as a
 [`DrawHistogram`](@ref), gives each chain a fresh accumulator in each round, called on
@@ -208,25 +212,34 @@ function summarize_until_converged(
         rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler = default_method(model);
         target_ess::Real = 1000, max_rhat::Real = 1.01, nchains::Integer = 4, n::Integer = 1000,
         max_n::Integer = 10^9, thinning::Integer = 1, functions = nothing, accumulators = nothing,
-        batches::Integer = 32,
+        batches::Integer = 32, progress = false,
     )
     check_run_args(; nchains, n, max_n)
     thinning >= 1 || throw(ArgumentError("thinning must be positive, got $thinning"))
     p = functions === nothing ? length(geometry(model).center) : size(functions, 1)
     new_summary() = functions === nothing ? OnlineSummary(p; batches) : OnlineSummary(functions; batches)
+    every = progress_interval(progress)
+    start = time()
     # burn-in
-    states = foreach_draw(fill(x -> nothing, nchains), rng, model, method, MCMCThreads(), n; thinning)
+    states = foreach_draw(fill(x -> nothing, nchains), rng, model, method, MCMCThreads(), n; thinning, progress, final_report = false)
     len = n
     while true
+        round_start = time()
         halves = [(new_summary(), new_summary()) for _ in 1:nchains]
         accs = accumulators === nothing ? nothing : [accumulators() for _ in 1:nchains]
         fs = [RoundRecorder(halves[j]..., accs === nothing ? nothing : accs[j], len ÷ 2, 0) for j in 1:nchains]
         states = foreach_draw(
             fs, rng, model, method, MCMCThreads(), len;
-            thinning, initial_state = states, discard_initial = thinning - 1,
+            thinning, initial_state = states, discard_initial = thinning - 1, progress,
+            final_report = false,
         )
         summaries = collect(OnlineSummary, Iterators.flatten(halves))
         d = diagnostics(summaries)
+        if every !== nothing
+            # effective draws per second of the round, the number to compare samplers by
+            ess_per_second = round(d.min_ess / (time() - round_start); sigdigits = 3)
+            @info "PolytopeSamplers: round of $len points per chain, $(format_seconds(time() - start)) elapsed" d.min_ess d.max_rhat ess_per_second
+        end
         converged = all(isnan, d.ess) || (d.min_ess >= target_ess && d.max_rhat < max_rhat)
         if converged || 2len > max_n
             converged ||

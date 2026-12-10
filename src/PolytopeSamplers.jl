@@ -45,6 +45,7 @@ include("crhmc.jl")
 export ACHR, BilliardWalk, CoordinateHitAndRun, CRHMC, DikinWalk, HitAndRun, VaidyaWalk
 export MCMCDistributed, MCMCSerial, MCMCThreads, sample
 
+include("progress.jl")
 include("streaming.jl")
 export foreach_draw, read_draws, write_draws
 public AbstractHitAndRun, PolytopeSampler
