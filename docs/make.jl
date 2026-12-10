@@ -33,7 +33,15 @@ makedocs(;
             "How the samplers are tested" => "testing.md",
             "Credits and references" => "credits.md",
         ],
-        "API reference" => "api.md",
+        "API reference" => [
+            "Polytopes and warmup" => "api/polytopes.md",
+            "Linear inverse models" => "api/lim.md",
+            "Targets" => "api/targets.md",
+            "Samplers" => "api/samplers.md",
+            "Sampling and diagnostics" => "api/sampling.md",
+            "Streaming, files and checkpoints" => "api/long_runs.md",
+            "Volume and overlap" => "api/volume.md",
+        ],
     ],
     checkdocs = :exports,
 )
