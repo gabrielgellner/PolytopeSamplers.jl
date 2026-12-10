@@ -6,7 +6,8 @@ faster for the uniform distribution on simplices and on small polytopes with man
 constraints. [`CRHMC`](@ref) was slower than coordinate hit-and-run on every density
 tried, but converges from corners where the others stall (see Robustness). The other
 methods are independent checks. The tables below give the measurements behind this
-advice; all ran on one thread of a 10-core Apple machine, on rounded polytopes.
+advice; all ran on one thread of a 10-core Apple machine, on rounded polytopes, and
+`just bench` (`benchmark/speed.jl`) regenerates them.
 
 | Sampler | Moves per step | Uniform | Densities | Use it for |
 |---|---|---|---|---|
