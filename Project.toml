@@ -15,15 +15,18 @@ LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 LogDensityProblems = "6fdf6af0-433a-55f7-b3ed-c6c6e0b8df7c"
 MCMCDiagnosticTools = "be115224-59cd-429b-ad48-344e309966f0"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [weakdeps]
 Arrow = "69666777-d1a9-59fb-9406-91d4454c9d45"
 MCMCChains = "c7f686f2-ff18-58e9-bc7b-31028e88f75d"
+Parquet2 = "98572fba-bba0-415d-956f-fa77e587d26d"
 
 [extensions]
 PolytopeSamplersArrowExt = "Arrow"
 PolytopeSamplersMCMCChainsExt = "MCMCChains"
+PolytopeSamplersParquet2Ext = "Parquet2"
 
 [compat]
 AbstractMCMC = "5"
@@ -35,6 +38,8 @@ LinearAlgebra = "1"
 LogDensityProblems = "2"
 MCMCChains = "7"
 MCMCDiagnosticTools = "0.3"
+Parquet2 = "0.2.37"
 Random = "1"
+SHA = "0.7, 1"
 Statistics = "1"
 julia = "1.13"

@@ -4,7 +4,7 @@ using AbstractMCMC: AbstractMCMC, AbstractMCMCEnsemble
 using Arrow: Arrow
 using LinearAlgebra: mul!
 using PolytopeSamplers: PolytopeSamplers, PolytopeSampler, SamplingModel, chain_state, foreach_state,
-    geometry
+    geometry, split_chains
 using Random: AbstractRNG, default_rng
 
 # The Arrow stream of a run, shared by its chains. `closed` stops chains still running
@@ -97,7 +97,7 @@ function write_chains(
     # the type of the statistics, from a state that has not stepped
     statistics = stats ? AbstractMCMC.getstats(chain_state(method, model)) : (;)
     metadata = Dict(
-        "PolytopeSamplers" => string(pkgversion(PolytopeSamplers)), "method" => repr(method),
+        "PolytopeSamplers" => string(pkgversion(PolytopeSamplers)), "method" => sprint(show, method; context = :module => PolytopeSamplers),
         "n" => string(n), "nchains" => string(nchains), "discard_initial" => string(discard_initial),
         "thinning" => string(thinning), "nvalues" => string(nvalues),
     )
@@ -131,10 +131,9 @@ end
 
 function PolytopeSamplers.read_draws(path::AbstractString)
     metadata = Dict{String, String}()
-    nvalues = 0
     names = String[]
-    columns = Dict{Int, Vector{Any}}() # per chain: iterations, values, statistics
     stat_names = Symbol[]
+    chain, iteration, values, stats = Int[], Int[], Vector{Float64}[], Vector{Any}[]
     for t in Arrow.Stream(path)
         if isempty(metadata)
             merge!(metadata, Dict(Arrow.getmetadata(t)))
@@ -142,42 +141,23 @@ function PolytopeSamplers.read_draws(path::AbstractString)
             colnames = propertynames(t)
             names = String.(collect(colnames[3:(2 + nvalues)]))
             stat_names = collect(colnames[(3 + nvalues):end])
+            values = [Float64[] for _ in names]
+            stats = [Any[] for _ in stat_names]
         end
-        chain = first(t.chain)
-        cols = get!(columns, chain) do
-            Any[Int[], Matrix{Float64}[], [Any[] for _ in stat_names]]
+        append!(chain, t.chain)
+        append!(iteration, t.iteration)
+        for (v, nm) in zip(values, names)
+            append!(v, getproperty(t, Symbol(nm)))
         end
-        append!(cols[1], t.iteration)
-        X = Matrix{Float64}(undef, nvalues, length(t.chain))
-        for (i, nm) in enumerate(names)
-            X[i, :] = getproperty(t, Symbol(nm))
-        end
-        push!(cols[2], X)
-        for (k, s) in enumerate(stat_names)
-            append!(cols[3][k], getproperty(t, s))
+        for (v, s) in zip(stats, stat_names)
+            append!(v, getproperty(t, s))
         end
     end
     # a chain with no complete block has an empty matrix
-    nchains = max(parse(Int, get(metadata, "nchains", "0")), maximum(keys(columns); init = 0))
-    chains = Matrix{Float64}[]
-    iterations = Vector{Int}[]
-    stats = isempty(stat_names) ? nothing : NamedTuple[]
-    for j in 1:nchains
-        cols = get(columns, j, nothing)
-        if cols === nothing
-            push!(chains, zeros(nvalues, 0))
-            push!(iterations, Int[])
-            stats === nothing || push!(stats, NamedTuple{Tuple(stat_names)}(Tuple(Any[] for _ in stat_names)))
-            continue
-        end
-        order = sortperm(cols[1])
-        X = reduce(hcat, cols[2])
-        push!(chains, X[:, order])
-        push!(iterations, cols[1][order])
-        stats === nothing ||
-            push!(stats, NamedTuple{Tuple(stat_names)}(Tuple(map(identity, v[order]) for v in cols[3])))
-    end
-    return (; chains, iterations, names, stats, metadata)
+    nchains = max(parse(Int, get(metadata, "nchains", "0")), maximum(chain; init = 0))
+    stat_columns = NamedTuple{Tuple(stat_names)}(Tuple(map(identity, v) for v in stats))
+    chains, iterations, chain_stats = split_chains(chain, iteration, values, stat_columns, nchains)
+    return (; chains, iterations, names, stats = chain_stats, metadata)
 end
 
 end

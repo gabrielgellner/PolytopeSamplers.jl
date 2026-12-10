@@ -80,6 +80,10 @@ use is sampling the interaction strengths of food webs consistent with an equili
   Carlo standard errors per coordinate via MCMCDiagnosticTools.
 - `src/tables.jl`: `drawtable` and `summarytable`, chains and diagnostics as named tuples of
   vectors, which Tables.jl sinks take without a dependency on Tables.jl.
+- `src/archive.jl`: `constraint_hash` (SHA-256 of a polytope's constraints), the metadata
+  of archives, `split_chains` (a wide table back into chains, shared with `read_draws`),
+  and the stubs of `write_archive` and `read_archive`, whose methods are in
+  `ext/PolytopeSamplersParquet2Ext.jl` (loaded with Parquet2): one row group per chain.
 - `ext/PolytopeSamplersMCMCChainsExt.jl`: `bundle_samples` for `chain_type =
   MCMCChains.Chains`, loaded with MCMCChains, with each step's `getstats` in `internals`.
   A new sampler state implements `getparams` and `getstats`.

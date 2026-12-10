@@ -13,6 +13,7 @@ using JuMP: @constraint, @objective, @variable, AffExpr, DUAL_INFEASIBLE, FEASIB
     termination_status, time_limit_sec, unsafe_backend, value
 using LinearAlgebra: Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, svdvals, transpose!
+using SHA: SHA2_256_CTX, digest!, update!
 using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!, seed!
 # FFTW implements the FFTs of MCMCDiagnosticTools' FFTAutocovMethod
 using FFTW: FFTW
@@ -53,6 +54,10 @@ export diagnostics
 include("tables.jl")
 export drawtable, summarytable
 
+include("archive.jl")
+export read_archive, write_archive
+public constraint_hash
+
 include("adaptive.jl")
 export mmcs, sample_until_converged
 
@@ -66,6 +71,7 @@ export retained_fraction
 function __init__()
     Base.Experimental.register_error_hint(MethodError) do io, exc, _, _
         exc.f in (write_draws, read_draws) && print(io, "\n$(exc.f) needs Arrow.jl: run `using Arrow`.")
+        exc.f in (write_archive, read_archive) && print(io, "\n$(exc.f) needs Parquet2.jl: run `using Parquet2`.")
     end
     return
 end
