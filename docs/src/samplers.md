@@ -136,12 +136,15 @@ chains of up to 10 minutes):
 
 The billiard walk needs about 10 steps per effective sample at every size, and each step
 grows longer with the web: at 200 species a step makes about 8600 reflections. CRHMC needs
-125 to 385 steps per effective sample, and its steps grow more slowly, from 0.14 ms to
-7.1 ms. The two tie at 100 species, and at 200 species CRHMC gives 5 times the effective
-samples per second; in 10 minutes its chains reached R̂ 1.04, so run them longer for
-R̂ < 1.01. Use `sparse_warmup` above about 1000 variables, where `warmup` spends minutes on
-pruning and rounding, with the billiard walk up to about 3000 variables and CRHMC above;
-below 1000 variables, `warmup` with the billiard walk samples faster.
+125 to 385 steps per effective sample in these runs, and its steps grow more slowly, from
+0.14 ms to 7.1 ms. The two tie at 100 species, and at 200 species CRHMC gives 5 times the
+effective samples per second. Its chains at 200 species reached R̂ 1.04 in 10 minutes and
+1.005 in 40, with 229 steps per effective sample; at 30 species a longer run needed 71. Less
+than 0.1% of its integrations at 200 species failed. At 100 species the means of its 3077
+variables differed from the billiard walk's by z-scores with root mean square 1.01, and 8
+exceeded 3, as chance predicts. Use `sparse_warmup` above about 1000 variables, where
+`warmup` spends minutes on pruning and rounding, with the billiard walk up to about 3000
+variables and CRHMC above; below 1000 variables, `warmup` with the billiard walk samples faster.
 
 ## Robustness
 
