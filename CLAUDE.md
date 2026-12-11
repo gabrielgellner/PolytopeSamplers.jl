@@ -42,6 +42,12 @@ use is sampling the interaction strengths of food webs consistent with an equili
   with directions projected onto `E y = 0` through the factor of the `p × p` matrix
   `E Eᵀ`; a reflection costs `O(m + n)`. Prototypes and measurements in `benchmark/sparse/`
   on the `sparse-billiard-prototype` branch.
+- `src/sparse_crhmc.jl`: CRHMC on a `SparseWarmup`, running the integrator of `crhmc.jl`
+  (which reaches the metric through `metric!`, `grad_potential!`, `hamiltonian`,
+  `refresh_momentum!`, `midpoint_velocity!`, `project!` and `constraints`) with the
+  block-diagonal barrier metric and a dense `p × p` factor of `E g⁻¹ Eᵀ`, as
+  PolytopeSamplerMatlab does in the original variables. The prototype and its measurements
+  are on the `sparse-crhmc-prototype` branch (#228).
 - `src/rounding.jl`: the Chebyshev center, the maximum-volume inscribed ellipsoid (adapted
   from volesti and PolyRound), the ellipsoid rounding loop, and rounding from billiard-walk
   samples (the MMCS phases, adapted from volesti).

@@ -1,6 +1,6 @@
 using PolytopeSamplers: SparseWarmup, dimension
 using Random: Xoshiro
-using LinearAlgebra: norm
+using LinearAlgebra: Diagonal, I, norm
 using AllocCheck: check_allocs
 using JET: @test_opt
 
@@ -105,7 +105,6 @@ end
         @test_throws ArgumentError sparse_warmup(Polytope(zeros(1001), ones(1001); A = ones(1, 1001), b = [1.0]))
         w = sparse_warmup(triangle)
         @test_throws ArgumentError sample(Xoshiro(1), w, HitAndRun(), 10; progress = false)
-        @test_throws ArgumentError sample(Xoshiro(1), w, CRHMC(), 10; progress = false)
     end
 
     @testset "sample_until_converged and checkpoints" begin
@@ -126,5 +125,116 @@ end
         rng = Xoshiro(1)
         @test_opt PolytopeSamplers.step!(rng, c)
         @test isempty(check_allocs(PolytopeSamplers.step!, (typeof(rng), typeof(c))))
+    end
+
+    @testset "CRHMC" begin
+        @testset "gradients match finite differences" begin
+            w = sparse_warmup(small_food_web())
+            n = size(w.G, 2)
+            rng = Xoshiro(3)
+            fresh() = PolytopeSamplers.chain_state(CRHMC(), w)
+            z = 0.05 .* randn(rng, n)
+            p = randn(rng, n)
+            U(z) = (c = fresh(); PolytopeSamplers.metric!(c, z); c.half_logdet)
+            K(z, p) = PolytopeSamplers.hamiltonian(fresh(), z, p) - U(z)
+            e(i) = (v = zeros(n); v[i] = 1; v)
+            ε = 1.0e-6
+            # Π p and -½ Dg[Π p, Π p] from the dense metric
+            s = w.h .- w.G * z
+            g = Matrix(w.G' * Diagonal(1 ./ s .^ 2) * w.G)
+            for j in 1:n
+                all(iszero, w.G[:, j]) && (g[j, j] = 1)
+            end
+            gi = inv(g)
+            E = Matrix(w.E)
+            Π = gi - gi * E' * inv(E * gi * E') * E * gi
+            u = Π * p
+            dKdz = -(w.G' * ((w.G * u) .^ 2 ./ s .^ 3))
+            c = fresh()
+            gU = zeros(n)
+            @test PolytopeSamplers.grad_potential!(gU, c, z)
+            fdU = [(U(z + ε * e(i)) - U(z - ε * e(i))) / 2ε for i in 1:n]
+            fdKz = [(K(z + ε * e(i), p) - K(z - ε * e(i), p)) / 2ε for i in 1:n]
+            fdKp = [(K(z, p + ε * e(i)) - K(z, p - ε * e(i))) / 2ε for i in 1:n]
+            @test norm(gU - fdU) < 1.0e-5 * norm(fdU)
+            @test norm(dKdz - fdKz) < 1.0e-5 * norm(fdKz)
+            @test norm(u - fdKp) < 1.0e-5 * norm(fdKp)
+            # The refinement of the multiplier at a midpoint converges to Π p
+            c = fresh()
+            PolytopeSamplers.metric!(c, zeros(n))
+            c.zmid .= z
+            c.pmid .= p
+            for iteration in 1:20
+                @test PolytopeSamplers.midpoint_velocity!(c, iteration)
+            end
+            @test c.w ≈ u rtol = 1.0e-8
+            @test PolytopeSamplers.hamiltonian(fresh(), fill(100.0, n), p) == Inf
+        end
+
+        @testset "uniform moments ($name, seed $seed)" for (name, P, μ, σ) in (
+                    ("square", square, [0.5, 0.5], fill(sqrt(1 / 12), 2)),
+                    ("triangle", triangle, fill(1 / 3, 2), fill(sqrt(1 / 18), 2)),
+                    ("simplex", simplex4, fill(0.25, 4), fill(sqrt(3 / 80), 4)),
+                ), seed in 1:3
+            X = sample(Xoshiro(seed), sparse_warmup(P), CRHMC(), MCMCSerial(), 2_000, 4; progress = false)
+            @test moments_match(diagnostics(X), μ, σ)
+            @test all(x -> isfeasible(P, x; atol = 1.0e-9), eachcol(reduce(hcat, X)))
+        end
+
+        @testset "fixed variables and dependent equalities" begin
+            X = sample(Xoshiro(1), sparse_warmup(fixed_line), CRHMC(), MCMCSerial(), 2_000, 4; progress = false)
+            Y = reduce(hcat, X)
+            @test all(==(0.5), Y[2, :])
+            @test all(x -> abs(x[1] + x[3] - 1) < 1.0e-9, eachcol(Y))
+            d = diagnostics([X[j][[1], :] for j in eachindex(X)])
+            @test moments_match(d, [0.5], [sqrt(1 / 12)])
+        end
+
+        # The means of the 15-species food web agree with those of the billiard walk
+        @testset "food web" begin
+            w = sparse_warmup(small_food_web())
+            rc = sample_until_converged(Xoshiro(4), w, CRHMC(); target_ess = 2_000)
+            rb = sample_until_converged(Xoshiro(5), w; target_ess = 2_000)
+            @test rc.converged && rb.converged
+            a, b = rc.diagnostics, rb.diagnostics
+            z = (a.mean .- b.mean) ./ sqrt.(a.mcse_mean .^ 2 .+ b.mcse_mean .^ 2)
+            @test maximum(abs, filter(!isnan, z)) < 5
+        end
+
+        @testset "equalities after steps" begin
+            w = sparse_warmup(small_food_web())
+            c = PolytopeSamplers.chain_state(CRHMC(), w)
+            rng = Xoshiro(2)
+            for _ in 1:200
+                PolytopeSamplers.step!(rng, c)
+                @test norm(w.E * c.z, Inf) < 1.0e-9
+                @test isfeasible(w.polytope, c.x; atol = 1.0e-9)
+            end
+            @test c.accepted / c.proposed > 0.7
+        end
+
+        @testset "initial_params and checkpoints" begin
+            w = sparse_warmup(triangle)
+            c = PolytopeSamplers.start_state(CRHMC(), w, [0.1, 0.2])
+            @test c.x ≈ [0.1, 0.2]
+            X = sample(Xoshiro(1), w, CRHMC(), 10; initial_params = [0.1, 0.2], progress = false)
+            @test size(X) == (2, 10)
+            c = PolytopeSamplers.start_state(CRHMC(), w, Xoshiro(2))
+            PolytopeSamplers.step!(Xoshiro(3), c)
+            path = tempname()
+            save_checkpoint(path, c, Xoshiro(3))
+            loaded = load_checkpoint(path, w)
+            @test loaded.state.z == c.z
+            @test loaded.state.p == c.p
+            @test loaded.state.h == c.h
+        end
+
+        @testset "steps are type stable and allocation free" begin
+            c = PolytopeSamplers.chain_state(CRHMC(), sparse_warmup(small_food_web()))
+            rng = Xoshiro(1)
+            PolytopeSamplers.step!(rng, c)
+            @test_opt PolytopeSamplers.step!(rng, c)
+            @test isempty(check_allocs(PolytopeSamplers.step!, (typeof(rng), typeof(c))))
+        end
     end
 end

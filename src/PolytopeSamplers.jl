@@ -11,7 +11,7 @@ using JuMP: @constraint, @objective, @variable, AffExpr, DUAL_INFEASIBLE, FEASIB
     primal_status, set_attribute, set_lower_bound, set_normalized_rhs, set_silent, set_time_limit_sec, set_upper_bound,
     solver_name,
     termination_status, time_limit_sec, unsafe_backend, value
-using LinearAlgebra: Cholesky, Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
+using LinearAlgebra: LAPACK, Cholesky, Diagonal, Hermitian, I, Symmetric, UpperTriangular, cholesky, cholesky!, diag, dot, eigen, eigvals, isposdef, issuccess, ldiv!, lmul!, logdet, mul!, norm,
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, svdvals, transpose!
 using SHA: SHA2_256_CTX, digest!, update!
 using Serialization: deserialize, serialize
@@ -48,6 +48,7 @@ include("billiard.jl")
 include("sparse_billiard.jl")
 include("barrier.jl")
 include("crhmc.jl")
+include("sparse_crhmc.jl")
 export ACHR, BilliardWalk, CoordinateHitAndRun, CRHMC, DikinWalk, HitAndRun, VaidyaWalk
 export MCMCDistributed, MCMCSerial, MCMCThreads, sample
 

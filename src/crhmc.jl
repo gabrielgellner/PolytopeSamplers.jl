@@ -16,6 +16,13 @@ variables, the projected metric is `g(z) = Gᵀ S⁻² G`, the Hessian of the lo
 
 minus the log density for a [`Target`](@ref).
 
+On a [`SparseWarmup`](@ref) the dynamics run in all `n` variables, as in the reference: the
+metric `Gᵀ S⁻² G` is block diagonal over the variables that share an inequality, the
+equalities `E y = 0` enter through `W = E g⁻¹ Eᵀ`, and the Hamiltonian gains `½ log det W`.
+A step then costs `O(m + n)` per implicit iteration and a dense factor of the `p × p`
+matrix `W` for `p` equalities, with no `k × k` matrix. Only the uniform distribution is
+sampled on a `SparseWarmup`.
+
 Each step refreshes the momentum partially (`p ← √μ p + √(1 - μ) g^½ ξ` with
 `μ = 1 - h / effective_step_size`), takes one step of the Strang splitting of the
 potential and kinetic parts, solving the kinetic part by the implicit midpoint rule with
@@ -107,7 +114,13 @@ const CRHMC_REFACTOR = 5
 # rejects the step.
 const CRHMC_RIDGE = 1.0e-20
 
-mutable struct CRHMCState{D}
+# The integrator, Metropolis filter and step-size rules below work on any state with the
+# fields of `CRHMCState` that they use, and reach the metric through `metric!`,
+# `grad_potential!`, `hamiltonian`, `refresh_momentum!`, `midpoint_velocity!`, `project!` and
+# `constraints`. `CRHMCState` holds the dense metric of a `Warmup`.
+abstract type AbstractCRHMCState end
+
+mutable struct CRHMCState{D} <: AbstractCRHMCState
     const method::CRHMC
     const warmup::Warmup
     const density::D # nothing for the uniform distribution
@@ -165,7 +178,7 @@ mutable struct CRHMCState{D}
 end
 
 # Warn, once per chain, when a chain may be stuck; called outside the allocation-free step
-function check_state(c::CRHMCState)
+function check_state(c::AbstractCRHMCState)
     if c.stuck && !c.warned
         c.warned = true
         @warn "CRHMC: steps keep failing at the smallest step size; the chain may be stuck. Use a rounded warmup for badly scaled polytopes; a log density that diverges at a face, such as a gamma density with shape below 1, has no smooth gradient there, and hit-and-run suits it better."
@@ -178,13 +191,11 @@ chain_state(method::CRHMC, w::Warmup) = crhmc_state(method, w, nothing)
 state_density(c::CRHMCState) = c.density
 
 AbstractMCMC.getparams(c::CRHMCState) = copy(c.x)
-function AbstractMCMC.getstats(c::CRHMCState{Nothing})
-    return (;
+function AbstractMCMC.getstats(c::AbstractCRHMCState)
+    c.density === nothing && return (;
         is_accept = c.last_accepted, acceptance_rate = c.accepted / max(c.proposed, 1),
         step_size = c.last_step_size,
     )
-end
-function AbstractMCMC.getstats(c::CRHMCState)
     return (;
         lp = c.logp, is_accept = c.last_accepted,
         acceptance_rate = c.accepted / max(c.proposed, 1), step_size = c.last_step_size,
@@ -216,6 +227,12 @@ function crhmc_state(method::CRHMC, w::Warmup, density)
         0, 0.0, 0.0, 0.0, false, false, false, 0, 0, false, NaN,
     )
 end
+
+# The constraints `G z ≤ h` in the coordinates of the chain
+constraints(c::CRHMCState) = (c.warmup.G, c.warmup.h)
+
+# Move a proposal onto the equalities of the coordinates; those of a `Warmup` have none
+project!(::CRHMCState, z) = z
 
 # Compute the slacks and the Cholesky factor of the metric at `z`, unless they are cached;
 # return false when `z` is outside the polytope or the factorization fails
@@ -278,6 +295,31 @@ function metric_product!(out, c::CRHMCState, s, v)
     return out
 end
 
+# `c.w ≈ g(zmid)⁻¹ pmid`, the velocity at the midpoint, refined by one solve with the factor
+# of the metric, and the slacks `c.smid` at the midpoint; false when the midpoint is outside
+function midpoint_velocity!(c::CRHMCState, iteration)
+    slacks!(c.smid, c.warmup.G, c.warmup.h, c.zmid) || return false
+    # When the refinement is slow to converge, factor the metric at the current midpoint
+    # and refine with that. A step that fails to converge is rejected, and failures
+    # concentrated near the boundary bias the chain toward the interior: with the
+    # start-of-step factor alone, 2% of steps failed on a cube and standard deviations
+    # came out 4 Monte Carlo standard errors low.
+    if iteration % CRHMC_REFACTOR == 0
+        metric!(c, c.zmid) || return false
+    end
+    U = UpperTriangular(c.U)
+    metric_product!(c.work, c, c.smid, c.w)
+    for i in eachindex(c.work)
+        c.work[i] = c.pmid[i] - c.work[i]
+    end
+    ldiv!(U', c.work)
+    ldiv!(U, c.work)
+    for i in eachindex(c.w)
+        c.w[i] += c.work[i]
+    end
+    return true
+end
+
 # Adapted from PolytopeSamplerMatlab, code/implicit_midpoint.m and the approxDK method of
 # code/Hamiltonian.m (commit f85505c, GPL-3.0; Kook, Lee, Shen & Vempala): a half step of the
 # potential, the implicit midpoint rule for the kinetic part by fixed-point iteration, and a
@@ -294,7 +336,8 @@ end
 # steps stayed the same (37 against 37 of 20 000 on a cube, 331 against 327 of 8000 on a food
 # web), so a midpoint outside ends the step. Refactoring whenever an update fails to halve
 # took 1 to 4 factorizations per step without fewer failures.
-function implicit_midpoint!(c::CRHMCState, h)
+function implicit_midpoint!(c::AbstractCRHMCState, h)
+    G = first(constraints(c))
     # The gradient at the end of an accepted step is the one needed at the start of the next;
     # after a rejection it is the one kept from before the proposal
     if c.z == c.dU_z
@@ -308,7 +351,7 @@ function implicit_midpoint!(c::CRHMCState, h)
         grad_potential!(c.dU, c, c.z) || return 0
         copyto!(c.dU_z, c.z)
     end
-    # c.U now holds the factor at z, used for every refinement below
+    # The metric is now factored at z; the refinements below use that factor
     copyto!(c.z1, c.z)
     for i in eachindex(c.p1)
         c.p1[i] = c.p[i] - (h / 2) * c.dU[i]
@@ -322,31 +365,13 @@ function implicit_midpoint!(c::CRHMCState, h)
             c.zmid[i] = (c.z1[i] + c.z2[i]) / 2
             c.pmid[i] = (c.p1[i] + c.p2[i]) / 2
         end
-        slacks!(c.smid, c.warmup.G, c.warmup.h, c.zmid) || return 0
-        # When the refinement is slow to converge, factor the metric at the current midpoint
-        # and refine with that. A step that fails to converge is rejected, and failures
-        # concentrated near the boundary bias the chain toward the interior: with the
-        # start-of-step factor alone, 2% of steps failed on a cube and standard deviations
-        # came out 4 Monte Carlo standard errors low.
-        if iteration % CRHMC_REFACTOR == 0
-            metric!(c, c.zmid) || return 0
-        end
-        U = UpperTriangular(c.U)
-        metric_product!(c.work, c, c.smid, c.w)
-        for i in eachindex(c.work)
-            c.work[i] = c.pmid[i] - c.work[i]
-        end
-        ldiv!(U', c.work)
-        ldiv!(U, c.work)
-        for i in eachindex(c.w)
-            c.w[i] += c.work[i]
-        end
+        midpoint_velocity!(c, iteration) || return 0
         # ∂K/∂z = -Gᵀ ((G w)² ./ s³) at the midpoint
-        mul!(c.Gd, c.warmup.G, c.w)
+        mul!(c.Gd, G, c.w)
         for i in eachindex(c.Gd)
             c.Gd[i] = -c.Gd[i]^2 / c.smid[i]^3
         end
-        mul!(c.dKdz, c.warmup.G', c.Gd)
+        mul!(c.dKdz, G', c.Gd)
         for i in eachindex(c.z2)
             c.zold[i] = c.z2[i]
             c.z2[i] = c.z1[i] + h * c.w[i]
@@ -354,7 +379,7 @@ function implicit_midpoint!(c::CRHMCState, h)
             c.zold[i] = c.z2[i] - c.zold[i]
         end
         # ‖Δz‖² in the metric at the midpoint
-        mul!(c.Gd, c.warmup.G, c.zold)
+        mul!(c.Gd, G, c.zold)
         dist = 0.0
         for i in eachindex(c.Gd)
             dist += (c.Gd[i] / c.smid[i])^2
@@ -365,6 +390,7 @@ function implicit_midpoint!(c::CRHMCState, h)
             copyto!(c.dU0, c.dU)
             copyto!(c.dU0_z, c.dU_z)
             c.logp_dU0 = c.logp_dU
+            project!(c, c.z2)
             grad_potential!(c.dU, c, c.z2) || return 0
             copyto!(c.dU_z, c.z2)
             for i in eachindex(c.p2)
@@ -401,7 +427,7 @@ end
 # PolytopeSamplerMatlab discards those points and resets its statistics
 # (DynamicStepSize.m:42-48, MixingTimeEstimator.m:26-27). The phase ends after at most
 # CRHMC_MAX_BAD consecutive bad steps, so the loop ends; CRHMC_MAX_WARMUP is a safeguard.
-function step!(rng::AbstractRNG, c::CRHMCState)
+function step!(rng::AbstractRNG, c::AbstractCRHMCState)
     length(c.z) == 0 && return update_x!(c)
     if !c.started
         steps = 0
@@ -415,9 +441,9 @@ function step!(rng::AbstractRNG, c::CRHMCState)
     return hmc_step!(rng, c)
 end
 
-function hmc_step!(rng::AbstractRNG, c::CRHMCState)
+function hmc_step!(rng::AbstractRNG, c::AbstractCRHMCState)
     if !c.started
-        start_inside!(c.z, c.s, c.warmup.G, c.warmup.h)
+        start_inside!(c.z, c.s, constraints(c)...)
         metric!(c, c.z) || throw(ArgumentError("the chain must start strictly inside the polytope"))
         c.logp = start_logdensity(c.density, c.z)
         refresh_momentum!(rng, c, 0.0)
@@ -451,7 +477,7 @@ function hmc_step!(rng::AbstractRNG, c::CRHMCState)
     return update_x!(c)
 end
 
-function adapt_step_size!(c::CRHMCState, prob, iterations)
+function adapt_step_size!(c::AbstractCRHMCState, prob, iterations)
     method = c.method
     bad = prob < 0.5 || iterations >= method.max_ode_steps
     c.consecutive_bad = bad ? c.consecutive_bad + 1 : 0
