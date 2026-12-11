@@ -47,3 +47,21 @@ the means of the two agree (95% quantile of |z| 1.9).
 - Rescaling each row by the standard deviation of its slack in a pilot run made the
   rounding worse (inscribed radius 0.0003); shorter trajectories (`0.5` and `0.25` times
   `2√k r`) needed 7 and 60 times more steps per effective sample.
+
+## Cost of a reflection
+
+At S = 100 (m = 7644 rows) a reflection takes 18 µs: the scan for the next facet 4.9 µs
+(0.64 ns per row), the rate update `Q w` 5.3 µs, the moves of the slacks and the position
+about 3 µs, and the direction update `(C R)ᵀ w` the rest. Tried without gain:
+
+- Merging the passes into one over the rows and one over the coordinates (same trajectories
+  to 1e-13) was 15–35% slower, as the merged loops no longer vectorize.
+- A branch-free scan (2 to 6 times slower) and `Q` stored by rows with fixed width (the same
+  time; each row of `Q` has at most 2 entries).
+- Bound propagation through the equalities finds 3–10% of the rows redundant (249 of 7644
+  at S = 100), against 40% for the linear programs of `warmup`'s pruning.
+
+Near a typical point about 36% of the rows lie within unit slack per unit of distance and
+the mean free path is 0.073, so a scan restricted to the rows that can be reached before
+the next reflection, with the slacks re-anchored every few reflections, would still visit
+about a tenth of the rows: about 3 times faster at best.
