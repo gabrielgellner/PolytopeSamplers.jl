@@ -26,14 +26,15 @@ end
         # AbstractMCMC documents `step`, `bundle_samples`, `getparams`, `getstats` and its
         # abstract types as the interface for samplers, and Julia documents
         # `Base.Experimental.register_error_hint` for the hint that `write_draws` needs Arrow,
-        # but none declares them `public`
+        # and LinearAlgebra documents its `LAPACK` wrappers (`potrf!`, `potrs!`, `potri!`, used
+        # by the sparse CRHMC to factor in place), but none declares them `public`
         test_explicit_imports(
             PolytopeSamplers;
             all_explicit_imports_are_public = (;
                 ignore = (:AbstractMCMCEnsemble, :AbstractModel, :AbstractSampler),
             ),
             all_qualified_accesses_are_public = (;
-                ignore = (:Optimizer, :RawOptimizerAttribute, :set, :step, :bundle_samples, :getparams, :getstats, :Experimental, :register_error_hint),
+                ignore = (:Optimizer, :RawOptimizerAttribute, :set, :step, :bundle_samples, :getparams, :getstats, :Experimental, :register_error_hint, :potrf!, :potrs!, :potri!),
             ),
         )
     end

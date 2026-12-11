@@ -1,4 +1,4 @@
-# `sparse_warmup` and the billiard walk on thin food webs of 30 to 200 species: the table of
+# `sparse_warmup` with the billiard walk and CRHMC on thin food webs of 30 to 200 species: the table of
 # the Large food webs section of `docs/src/samplers.md`.
 #
 #     just bench-sparse                # S = 30, 60, 100, 200
@@ -62,27 +62,33 @@ function measure(S)
     sparse_warmup(thin_food_web(15)) # compile
     tw = @elapsed w = sparse_warmup(P)
     k = dimension(w)
-    sample(Xoshiro(0), w, BilliardWalk(), MCMCSerial(), 5, 2; progress = false) # compile
-    # a pilot of 20 steps per chain, then a run to about TARGET_ESS within MAX_SECONDS
-    tp = @elapsed X = sample(Xoshiro(1), w, BilliardWalk(), MCMCSerial(), 20, NCHAINS; progress = false)
-    steps_per_second = 20NCHAINS / tp
-    # about 10 steps per effective sample: aim at TARGET_ESS with 1000 stored points per chain
-    steps = clamp(round(Int, 15 * TARGET_ESS / NCHAINS), 1000, max(1000, floor(Int, MAX_SECONDS * steps_per_second / NCHAINS)))
-    thinning = max(1, steps ÷ 1000)
-    N = steps ÷ thinning
-    ts = @elapsed X = sample(Xoshiro(2), w, BilliardWalk(), MCMCSerial(), N, NCHAINS; thinning, progress = false)
-    d = diagnostics(X)
-    @printf(
-        "| %d | %d | %d | %.2g s | %.3g | %.3g | %.0f | %.2g GB |\n", S, length(P.lower), k, tw,
-        d.min_ess / ts, d.max_rhat, NCHAINS * N * thinning / d.min_ess, Sys.maxrss() / 1.0e9,
-    )
+    # steps per effective sample to plan for: about 10 for the billiard walk, 65 to 300 for CRHMC
+    for (method, guess) in ((BilliardWalk(), 15), (CRHMC(), 400))
+        sample(Xoshiro(0), w, method, MCMCSerial(), 5, 2; progress = false) # compile
+        # two pilots, whose difference gives the rate after CRHMC's step-size warm-up
+        t1 = @elapsed sample(Xoshiro(1), w, method, MCMCSerial(), 20, NCHAINS; progress = false)
+        t2 = @elapsed sample(Xoshiro(1), w, method, MCMCSerial(), 220, NCHAINS; progress = false)
+        steps_per_second = 200NCHAINS / max(t2 - t1, 1.0e-3)
+        # a run to about TARGET_ESS within MAX_SECONDS, with 1000 stored points per chain
+        steps = clamp(round(Int, guess * TARGET_ESS / NCHAINS), 1000, max(1000, floor(Int, MAX_SECONDS * steps_per_second / NCHAINS)))
+        thinning = max(1, steps ÷ 1000)
+        N = steps ÷ thinning
+        ts = @elapsed X = sample(Xoshiro(2), w, method, MCMCSerial(), N, NCHAINS; thinning, progress = false)
+        d = diagnostics(X)
+        @printf(
+            "| %d | %d | %d | %.2g s | %s | %.3g | %.3g | %.0f | %.2g ms | %.2g GB |\n", S, length(P.lower), k, tw,
+            nameof(typeof(method)), d.min_ess / ts, d.max_rhat, NCHAINS * N * thinning / d.min_ess,
+            1000 / steps_per_second, Sys.maxrss() / 1.0e9,
+        )
+        flush(stdout)
+    end
     return
 end
 
 function main(sizes)
     BLAS.set_num_threads(1)
-    println("| S | variables | dimension k | sparse_warmup | ESS/s | R̂ | steps per ESS | peak memory |")
-    println("|---|---|---|---|---|---|---|---|")
+    println("| S | variables | dimension k | sparse_warmup | sampler | ESS/s | R̂ | steps per ESS | time per step | peak memory |")
+    println("|---|---|---|---|---|---|---|---|---|---|")
     for S in sizes
         measure(S)
         flush(stdout)

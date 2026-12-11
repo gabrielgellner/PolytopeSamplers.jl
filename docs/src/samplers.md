@@ -114,24 +114,34 @@ samples. CRHMC and `volume` are practical up to about 30 species.
 
 [`sparse_warmup`](@ref) skips pruning and the dense rounding. It solves one linear program,
 finds the analytic center by Newton steps and rounds by the Dikin ellipsoid there, so the
-constraint matrices stay sparse, and the billiard walk then moves in all the variables
-with directions projected onto the equalities. It needs every variable bounded and no
-equalities hidden among the inequalities. Above 60 species the webs of this table are
-thinner than those above: their growth rates stop 1.5 × 10⁻⁴ short of the edge of the
-feasible set, which matches the inscribed radius of the drawn webs at 15 to 60 species
-(`just bench-sparse`, one thread, 4 chains of up to 10 minutes):
+constraint matrices stay sparse. The billiard walk and CRHMC then move in all the
+variables, the billiard walk with directions projected onto the equalities and CRHMC with
+the barrier metric of each block of variables and a dense factor of the `p × p` matrix of
+the `p` equalities. It needs every variable bounded and no equalities hidden among the
+inequalities. Above 60 species the webs of this table are thinner than those above: their
+growth rates stop 1.5 × 10⁻⁴ short of the edge of the feasible set, which matches the
+inscribed radius of the drawn webs at 15 to 60 species (`just bench-sparse`, one thread, 4
+chains of up to 10 minutes):
 
-| S | variables | dimension k | sparse_warmup | ESS/s | R̂ | steps per ESS | peak memory |
-|---|---|---|---|---|---|---|---|
-| 30 | 294 | 264 | 0.009 s | 376 | 1.01 | 7 | 1.1 GB |
-| 60 | 1 160 | 1 100 | 0.067 s | 23 | 1.00 | 8 | 1.4 GB |
-| 100 | 3 077 | 2 977 | 0.43 s | 3.1 | 1.01 | 8 | 1.5 GB |
-| 200 | 12 341 | 12 141 | 9.7 s | 0.085 | 1.02 | 10 | 2.7 GB |
+| S | variables | dimension k | sparse_warmup | sampler | ESS/s | R̂ | steps per ESS | time per step | peak memory |
+|---|---|---|---|---|---|---|---|---|---|
+| 30 | 294 | 264 | 0.019 s | BilliardWalk | 375 | 1.01 | 7 | 0.4 ms | 1.1 GB |
+| 30 | 294 | 264 | 0.019 s | CRHMC | 60 | 1.00 | 125 | 0.14 ms | 1.1 GB |
+| 60 | 1 160 | 1 100 | 0.066 s | BilliardWalk | 23 | 1.00 | 8 | 5.6 ms | 1.4 GB |
+| 60 | 1 160 | 1 100 | 0.066 s | CRHMC | 13 | 1.00 | 135 | 0.7 ms | 1.4 GB |
+| 100 | 3 077 | 2 977 | 0.42 s | BilliardWalk | 3.2 | 1.01 | 8 | 41 ms | 1.6 GB |
+| 100 | 3 077 | 2 977 | 0.42 s | CRHMC | 3.5 | 1.00 | 188 | 1.9 ms | 1.6 GB |
+| 200 | 12 341 | 12 141 | 9.7 s | BilliardWalk | 0.086 | 1.02 | 10 | 1100 ms | 3 GB |
+| 200 | 12 341 | 12 141 | 9.7 s | CRHMC | 0.45 | 1.04 | 385 | 7.1 ms | 3 GB |
 
 The billiard walk needs about 10 steps per effective sample at every size, and each step
-grows longer with the web: at 200 species a step makes about 8600 reflections. Use
-`sparse_warmup` above about 1000 variables, where `warmup` spends minutes on pruning and
-rounding; below that, `warmup` with the billiard walk samples faster.
+grows longer with the web: at 200 species a step makes about 8600 reflections. CRHMC needs
+125 to 385 steps per effective sample, and its steps grow more slowly, from 0.14 ms to
+7.1 ms. The two tie at 100 species, and at 200 species CRHMC gives 5 times the effective
+samples per second; in 10 minutes its chains reached R̂ 1.04, so run them longer for
+R̂ < 1.01. Use `sparse_warmup` above about 1000 variables, where `warmup` spends minutes on
+pruning and rounding, with the billiard walk up to about 3000 variables and CRHMC above;
+below 1000 variables, `warmup` with the billiard walk samples faster.
 
 ## Robustness
 

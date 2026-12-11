@@ -1,8 +1,8 @@
 """
     SparseWarmup
 
-A polytope prepared by [`sparse_warmup`](@ref) for the billiard walk in its original
-variables. Points are `x = center + R * y` for `y` in `{y : G y ≤ h, E y = 0}`: `y` has one
+A polytope prepared by [`sparse_warmup`](@ref) for the billiard walk and CRHMC in its
+original variables. Points are `x = center + R * y` for `y` in `{y : G y ≤ h, E y = 0}`: `y` has one
 coordinate per variable, and the equalities `E y = 0` hold the walk in the polytope's affine
 hull. `R` is sparse, so `G` and `E` keep the sparsity of the constraints.
 
@@ -48,18 +48,22 @@ end
 """
     sparse_warmup(P::Polytope; optimizer = HiGHS.Optimizer, atol = 1e-8)
 
-Prepare a polytope with many variables and sparse constraints for the billiard walk, which
-then moves in the original variables: the [`SparseWarmup`](@ref). Unlike [`warmup`](@ref),
+Prepare a polytope with many variables and sparse constraints for the billiard walk and
+CRHMC, which then move in the original variables: the [`SparseWarmup`](@ref). Unlike [`warmup`](@ref),
 it keeps every constraint sparse and forms no `k × k` matrix, and it solves one linear
 program, for the center of the largest ball in the polytope. From there it finds the
 analytic center by Newton's method and rounds the polytope by the Dikin ellipsoid there.
-Only [`BilliardWalk`](@ref) samples a `SparseWarmup`.
+[`BilliardWalk`](@ref) (the default) and [`CRHMC`](@ref) sample a `SparseWarmup`.
 
-On the food webs of `examples/foodweb_study.jl` it took 1.3 s at 100 species (3077
-variables) and 19 s at 200 (12 341 variables), where `warmup` took 7 minutes and more than
-30 minutes; the billiard walk then needed about 10 steps per effective sample. A step costs
-`O(m + n)` per reflection for `m` bounds and inequalities and `n` variables, and `warmup`'s
-billiard walk is faster below about 1000 variables.
+On the food webs of `examples/foodweb_study.jl` it took 0.43 s at 100 species (3077
+variables) and 9.7 s at 200 (12 341 variables), where `warmup` took 7 minutes and more than
+30 minutes. The billiard walk then needed about 10 steps per effective sample, at
+`O(m + n)` per reflection for `m` bounds and inequalities and `n` variables, and its steps
+grow longer with the polytope. A CRHMC step costs `O(m + n + p³)` for `p` equalities and
+needed 125 to 385 steps per effective sample, at 0.14 ms per step at 30 species and 7.1 ms
+at 200. The two tie at about 3000 variables, CRHMC gave 5 times the effective samples per
+second at 12 341, and `warmup`'s billiard walk is faster below about 1000 (see the Large food
+webs section of the samplers page).
 
 The rounding works block by block: variables that share an inequality form a block, and a
 block of `b` variables costs `O(b³)`. Food webs, whose inequalities each couple two

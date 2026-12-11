@@ -43,7 +43,7 @@ function chain_state(method::BilliardWalk, w::SparseWarmup)
 end
 
 chain_state(method::PolytopeSampler, ::SparseWarmup) =
-    throw(ArgumentError("$method cannot sample a SparseWarmup; use BilliardWalk, or a Warmup from warmup"))
+    throw(ArgumentError("$method cannot sample a SparseWarmup; use BilliardWalk or CRHMC, or a Warmup from warmup"))
 
 # Project `y` onto the null space of `E`, with `c` as a buffer of length `p`
 function project!(w::SparseWarmup, y, c)
@@ -75,18 +75,20 @@ function start_state(method::PolytopeSampler, model::SparseWarmup, x::AbstractVe
     return update_x!(state)
 end
 
-# Fixed variables are set to their bound, as the projection holds them only to rounding error
-function update_x!(c::SparseBilliardState)
-    w = c.warmup
-    mul!(c.x, w.R, c.z)
-    for i in eachindex(c.x)
-        c.x[i] += w.center[i]
+# `x = center + R y`, with fixed variables set to their bound, as the projection holds them
+# only to rounding error
+function sparse_point!(x, w::SparseWarmup, y)
+    mul!(x, w.R, y)
+    for i in eachindex(x)
+        x[i] += w.center[i]
     end
     for j in w.fixed
-        c.x[j] = w.polytope.lower[j]
+        x[j] = w.polytope.lower[j]
     end
-    return c
+    return x
 end
+
+update_x!(c::SparseBilliardState) = (sparse_point!(c.x, c.warmup, c.z); c)
 
 # The steps of `advance!(rng, ::BilliardState)`. The point is projected back onto `E y = 0`
 # and its slacks recomputed at the start of every step, at the cost of one product with `G`,
