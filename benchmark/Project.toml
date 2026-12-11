@@ -1,4 +1,6 @@
 [deps]
+HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 PolytopeSamplers = "23957194-1ca4-53c5-ae50-e0ed682cc5dc"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"

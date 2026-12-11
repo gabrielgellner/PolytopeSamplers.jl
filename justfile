@@ -48,6 +48,9 @@ bench *sections:
 
 # Time and memory of warmup and sampling on food webs of growing size, as markdown on stdout
 # (hours at S = 200; run on a quiet machine). Pass sizes to run some: just bench-scaling 15 30
+bench-sparse *sizes:
+    {{ julia }} --project=benchmark -t 1 benchmark/sparse.jl {{ sizes }}
+
 bench-scaling *sizes:
     {{ julia }} --project=benchmark benchmark/scaling.jl {{ sizes }}
 
