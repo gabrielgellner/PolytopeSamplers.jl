@@ -47,7 +47,7 @@ coordinates that do not vary on the slice. `converged` covers the varying coordi
 when the chains have not converged by `max_n`.
 """
 function sample_until_converged(
-        rng::AbstractRNG, model::Union{Warmup, Target}, method::PolytopeSampler = default_method(model);
+        rng::AbstractRNG, model::SamplingModel, method::PolytopeSampler = default_method(model);
         target_ess::Real = 1000, max_rhat::Real = 1.01, nchains::Integer = 4,
         n::Integer = 1000, max_n::Integer = 1_000_000, thinning::Integer = 1,
         multivariate::Bool = false,
@@ -103,7 +103,7 @@ function sample_until_converged(
 end
 
 function sample_until_converged(
-        model::Union{Warmup, Target}, method::PolytopeSampler = default_method(model); kwargs...,
+        model::SamplingModel, method::PolytopeSampler = default_method(model); kwargs...,
     )
     return sample_until_converged(default_rng(), model, method; kwargs...)
 end

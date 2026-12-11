@@ -29,6 +29,7 @@ function restore_state(method, model, saved)
         hasfield(T, f) || throw(ArgumentError("the checkpoint is of another kind of chain state"))
         if isconst(T, f)
             dest = getfield(c, f)
+            dest isa Array || throw(ArgumentError("the checkpoint is of another kind of chain state"))
             size(dest) == size(v) || throw(DimensionMismatch("the checkpoint's $f has size $(size(v)), the model's $(size(dest))"))
             copyto!(dest, v)
         else
@@ -56,7 +57,7 @@ method, and the SHA-256 of the polytope's constraints; the model itself is passe
 load.
 """
 function save_checkpoint(path::AbstractString, c, rng::AbstractRNG; draws::Integer = 0)
-    w = c.warmup::Warmup
+    w = c.warmup::Union{Warmup, SparseWarmup}
     data = (;
         format = CHECKPOINT_FORMAT, package = string(pkgversion(@__MODULE__)), julia = string(VERSION),
         method = c.method, state_type = string(nameof(typeof(c))), fields = state_fields(c),

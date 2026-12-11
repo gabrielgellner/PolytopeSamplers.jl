@@ -51,7 +51,10 @@ function Base.show(io::IO, m::BilliardWalk)
     return
 end
 
-mutable struct BilliardState
+# The state of a billiard-walk chain, on a `Warmup` or a `SparseWarmup`
+abstract type AbstractBilliardState end
+
+mutable struct BilliardState <: AbstractBilliardState
     const method::BilliardWalk
     const warmup::Warmup
     const z::Vector{Float64}
@@ -71,14 +74,14 @@ mutable struct BilliardState
     warned::Bool # whether the chain has warned about abandoned trajectories
 end
 
-AbstractMCMC.getparams(c::BilliardState) = copy(c.x)
-AbstractMCMC.getstats(c::BilliardState) = (; n_reflections = c.reflections, is_abandoned = c.last_abandoned)
+AbstractMCMC.getparams(c::AbstractBilliardState) = copy(c.x)
+AbstractMCMC.getstats(c::AbstractBilliardState) = (; n_reflections = c.reflections, is_abandoned = c.last_abandoned)
 
 # Adapted from hops, src/hops/MarkovChain/Proposal/BilliardWalkProposal.hpp (commit
 # b62592e, MIT; Copyright (c) 2020 Johann Fredrik Jadebeck, Axel Theorell, Samuel Leweke,
 # Katharina Nöh), which counts an abandoned trajectory as a rejection: warn once per chain
 # when they become common, outside the allocation-free step
-function check_state(c::BilliardState)
+function check_state(c::AbstractBilliardState)
     if !c.warned && c.steps > 100 && c.abandoned > 0.05 * c.steps
         @warn "BilliardWalk: $(c.abandoned) of $(c.steps) trajectories were abandoned after max_reflections reflections, and the chain stayed put for them. Use a rounded warmup, or a shorter trajectory_length."
         c.warned = true
@@ -176,7 +179,7 @@ function first_hit(slack, Gv)
     return λ, facet
 end
 
-function move!(c::BilliardState, t)
+function move!(c::AbstractBilliardState, t)
     for i in eachindex(c.z)
         c.z[i] += t * c.v[i]
     end

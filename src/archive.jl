@@ -45,8 +45,9 @@ function archive_metadata(chains, model, metadata)
             w = geometry(model)
             meta["warmup_dimension"] = string(dimension(w))
             meta["warmup_radius"] = string(w.radius)
-            meta["warmup_rounded"] = string(w.rounded)
-            meta["warmup_bounded"] = string(w.bounded)
+            # a SparseWarmup is rounded by its Dikin ellipsoid and needs bounded variables
+            meta["warmup_rounded"] = string(w isa SparseWarmup || w.rounded)
+            meta["warmup_bounded"] = string(w isa SparseWarmup || w.bounded)
         end
     end
     return meta

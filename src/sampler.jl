@@ -396,7 +396,7 @@ end
 # belongs to the Chebyshev ball, whose center is `z = 0` only without rounding or extreme
 # points. For a target that is zero on part of the ball, the point is drawn again, up to
 # START_TRIES times, until the density there is positive.
-function start_state(method::PolytopeSampler, model, rng::AbstractRNG)
+function start_state(method::PolytopeSampler, model::Union{Warmup, Target}, rng::AbstractRNG)
     w = geometry(model)
     check_unbounded_method(method, model)
     state = chain_state(method, model)
@@ -430,7 +430,7 @@ samples_unbounded(::AbstractHitAndRun) = true
 # uniformly on infinite chords and return NaN (#156)
 function check_unbounded_method(method, model)
     w = geometry(model)
-    w.bounded && return
+    (w isa SparseWarmup || w.bounded) && return
     model isa Warmup &&
         throw(ArgumentError("the warmup is of an unbounded polyhedron, on which the uniform distribution is improper; sample its GaussianTarget instead"))
     samples_unbounded(method) ||
@@ -440,7 +440,7 @@ end
 
 # A chain state at `x`, a point of the polytope in its original coordinates. A feasible `x`
 # satisfies every equality that holds over the polytope, so it lies on `center + transform * z`.
-function start_state(method::PolytopeSampler, model, x::AbstractVector{<:Real})
+function start_state(method::PolytopeSampler, model::Union{Warmup, Target}, x::AbstractVector{<:Real})
     w = geometry(model)
     check_unbounded_method(method, model)
     x in w.polytope || throw(ArgumentError("initial_params is outside the polytope"))
@@ -454,7 +454,7 @@ end
 # The first step starts from `initial_params` when given, otherwise from a random point of the
 # largest ball around the warmup center, so that the chains of an ensemble start apart, as R̂
 # assumes.
-const SamplingModel = Union{Warmup, Target}
+const SamplingModel = Union{Warmup, SparseWarmup, Target}
 
 # A point of a chain with the statistics of the step that reached it, what `sample` collects
 # and `AbstractMCMC.steps` returns

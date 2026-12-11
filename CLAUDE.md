@@ -33,6 +33,15 @@ use is sampling the interaction strengths of food webs consistent with an equili
   chains under a lock: `G Gᵀ` for the billiard walk and the extreme points for `ranges`
   and ACHR. `ranges` gives each coordinate's minimum and maximum (flux variability
   analysis).
+- `src/sparse_warmup.jl`: `sparse_warmup` and `SparseWarmup`, for polytopes with many
+  variables and sparse constraints: every variable bounded, no implicit equalities. One
+  linear program (the Chebyshev center in the affine hull), the analytic center by Newton
+  steps, and the rounding `R = H^{-1/2}` by the Dikin ellipsoid there, computed block by
+  block over the variables that share an inequality; `G = M R` and `E = C R` stay sparse.
+- `src/sparse_billiard.jl`: the billiard walk on a `SparseWarmup`, in all `n` variables
+  with directions projected onto `E y = 0` through the factor of the `p × p` matrix
+  `E Eᵀ`; a reflection costs `O(m + n)`. Prototypes and measurements in `benchmark/sparse/`
+  on the `sparse-billiard-prototype` branch.
 - `src/rounding.jl`: the Chebyshev center, the maximum-volume inscribed ellipsoid (adapted
   from volesti and PolyRound), the ellipsoid rounding loop, and rounding from billiard-walk
   samples (the MMCS phases, adapted from volesti).
