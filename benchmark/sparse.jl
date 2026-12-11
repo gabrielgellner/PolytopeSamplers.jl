@@ -90,4 +90,6 @@ function main(sizes)
     return
 end
 
-main(isempty(ARGS) ? [30, 60, 100, 200] : parse.(Int, ARGS))
+if abspath(PROGRAM_FILE) == @__FILE__
+    main(isempty(ARGS) ? [30, 60, 100, 200] : parse.(Int, ARGS))
+end
