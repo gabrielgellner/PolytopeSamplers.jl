@@ -8,7 +8,9 @@ use is sampling the interaction strengths of food webs consistent with an equili
 
 ## Layout
 
-- `src/polytope.jl`: `Polytope` (`lower .<= x .<= upper`, `A * x .<= b`, `C * x .== d`),
+- `src/polytope.jl`: `Polytope` (`lower .<= x .<= upper`, `A * x .<= b`, `C * x .== d`,
+  with `A` and `C` both dense or both `SparseMatrixCSC`; `dense(P)` gives the copy that
+  `warmup` and `retained_fraction` work on, `sparse_matrices(P)` the one of `sparse_warmup`),
   `isfeasible`, `isempty`, the JuMP model of a polytope, and `solve!`, which every linear
   program goes through: for HiGHS it solves again without presolve after INFEASIBLE_OR_UNBOUNDED
   and by a cold primal simplex after an optimum it does not certify feasible (#150).

@@ -10,6 +10,11 @@ coordinate with `lower[i] == upper[i]` is fixed at that value.
 `L * x .>= f` are `A = -L, b = -f`. Bounds of magnitude `1e20` or more are infinite, as for
 HiGHS.
 
+`A` and `C` are stored dense, or both as `SparseMatrixCSC` when either is sparse. The linear
+programs of `isempty`, [`ranges`](@ref) and [`sparse_warmup`](@ref) keep sparse matrices
+sparse; [`warmup`](@ref) and [`retained_fraction`](@ref) work on dense copies. At 200 species the food web polytope of `examples/foodweb_study.jl` has 12 146
+nonzeros in its `6073 × 12 341` matrix `A`, which takes 600 MB dense.
+
 `isempty(P)` solves a linear program to check whether `P` has any points, and `x in P`
 checks a point (see [`isfeasible`](@ref)).
 
@@ -25,12 +30,12 @@ julia> isempty(P)
 false
 ```
 """
-struct Polytope <: AbstractModel
+struct Polytope{M <: AbstractMatrix{Float64}} <: AbstractModel
     lower::Vector{Float64}
     upper::Vector{Float64}
-    A::Matrix{Float64}
+    A::M
     b::Vector{Float64}
-    C::Matrix{Float64}
+    C::M
     d::Vector{Float64}
     # The norms of the rows of `A` and `C`, which every constraint check divides by
     anorms::Vector{Float64}
@@ -43,7 +48,9 @@ struct Polytope <: AbstractModel
         # PolyRound rejects infinite or NaN constraints (api.py:119-123): an infinite `b`
         # makes every slack infinite, so the rounding stops at once on a wrong ellipsoid
         (any(isnan, lower) || any(isnan, upper)) && throw(ArgumentError("bounds must not be NaN"))
-        all(isfinite, A) && all(isfinite, b) && all(isfinite, C) && all(isfinite, d) ||
+        M = issparse(A) || issparse(C) ? SparseMatrixCSC{Float64, Int} : Matrix{Float64}
+        A, C = convert(M, A), convert(M, C)
+        finite_entries(A) && all(isfinite, b) && finite_entries(C) && all(isfinite, d) ||
             throw(ArgumentError("A, b, C and d must be finite; leave out a constraint instead of making it infinite"))
         # Bounds beyond 1e20 in magnitude are infinite, as HiGHS treats them; a finite bound of
         # 1e30 would otherwise be a row whose slack swamps the others in rounding
@@ -56,9 +63,20 @@ struct Polytope <: AbstractModel
             throw(DimensionMismatch("A must be $(length(b))×$n to match b and the bounds, got $(size(A))"))
         size(C) == (length(d), n) ||
             throw(DimensionMismatch("C must be $(length(d))×$n to match d and the bounds, got $(size(C))"))
-        return new(lower, upper, A, b, C, d, row_norms(A), row_norms(C))
+        return new{M}(lower, upper, A, b, C, d, row_norms(A), row_norms(C))
     end
 end
+
+finite_entries(A::SparseMatrixCSC) = all(isfinite, nonzeros(A))
+finite_entries(A) = all(isfinite, A)
+
+# `P` with dense constraint matrices, for the code that works on dense rows, and with sparse
+# ones, for `sparse_warmup`
+dense(P::Polytope{Matrix{Float64}}) = P
+dense(P::Polytope) = Polytope(P.lower, P.upper, Matrix(P.A), P.b, Matrix(P.C), P.d)::Polytope{Matrix{Float64}}
+sparse_matrices(P::Polytope{SparseMatrixCSC{Float64, Int}}) = P
+sparse_matrices(P::Polytope) =
+    Polytope(P.lower, P.upper, sparse(P.A), P.b, sparse(P.C), P.d)::Polytope{SparseMatrixCSC{Float64, Int}}
 
 function Polytope(
         lower::AbstractVector{<:Real}, upper::AbstractVector{<:Real};
@@ -128,7 +146,30 @@ end
 # residuals and solver tolerances are distances in units of `x`; zero rows are kept
 function unit_rows(M, v, r = row_norms(M))
     r = replace(r, 0.0 => 1.0)
-    return M ./ r, v ./ r
+    return divide_rows(M, r), v ./ r
+end
+
+# `M ./ r` and `M ./ c'`. Broadcasting a sparse matrix with a dense vector stores every
+# entry, so the sparse methods divide the stored entries in place of a copy.
+divide_rows(M, r) = M ./ r
+divide_columns(M, c) = M ./ c'
+
+function divide_rows(M::SparseMatrixCSC, r)
+    D = copy(M)
+    vals, rows = nonzeros(D), rowvals(D)
+    for k in eachindex(vals)
+        vals[k] /= r[rows[k]]
+    end
+    return D
+end
+
+function divide_columns(M::SparseMatrixCSC, c)
+    D = copy(M)
+    vals = nonzeros(D)
+    for j in axes(D, 2), k in nzrange(D, j)
+        vals[k] /= c[j]
+    end
+    return D
 end
 
 # The Euclidean norm of each row of `M`, summed down the columns as `M` is stored
@@ -258,11 +299,11 @@ function lp_model(P::Polytope, optimizer)
         isfinite(P.lower[i]) && set_lower_bound(x[i], P.lower[i])
         isfinite(P.upper[i]) && set_upper_bound(x[i], P.upper[i])
     end
-    rows = map(eachindex(b)) do i
-        @constraint(model, linear_expression(view(A, i, :), x) <= b[i])
+    rows = map(row_expressions(A, x), b) do e, bi
+        @constraint(model, e <= bi)
     end
-    for i in eachindex(d)
-        @constraint(model, linear_expression(view(C, i, :), x) == d[i])
+    for (e, di) in zip(row_expressions(C, x), d)
+        @constraint(model, e == di)
     end
     return model, x, rows
 end
@@ -290,6 +331,22 @@ function linear_expression(a, x)
         a[j] != 0 && add_to_expression!(e, a[j], x[j])
     end
     return e
+end
+
+# The rows of `A` as expressions in `x`; a sparse `A` is transposed once, so that each row
+# costs its nonzeros
+row_expressions(A, x) = [linear_expression(view(A, i, :), x) for i in axes(A, 1)]
+
+function row_expressions(A::SparseMatrixCSC, x)
+    At = sparse(A')
+    vals, rows = nonzeros(At), rowvals(At)
+    return map(axes(At, 2)) do i
+        e = AffExpr(0.0)
+        for k in nzrange(At, i)
+            vals[k] != 0 && add_to_expression!(e, vals[k], x[rows[k]])
+        end
+        e
+    end
 end
 
 # Whether a linear program stopped because it is infeasible. Presolve may report
@@ -332,7 +389,7 @@ function gmscale(A::AbstractMatrix; scltol::Real = 0.9, maxpass::Integer = 10, d
     rscale = ones(m)
     cscale = ones(n)
     for npass in 0:maxpass
-        cmax, cmin = extremes(A ./ rscale, 1)
+        cmax, cmin = extremes(divide_rows(A, rscale), 1)
         cmin[isinf.(cmin)] .= 0
         sratio = maximum((cmax[j] / (cmin[j] + eps()) for j in 1:n if cmax[j] > 0); init = 1.0)
         npass > 0 && (cscale = sqrt.(max.(cmin, damp .* cmax) .* cmax))
@@ -341,13 +398,13 @@ function gmscale(A::AbstractMatrix; scltol::Real = 0.9, maxpass::Integer = 10, d
         aratio = sratio
         cscale[cscale .== 0] .= 1
         cscale = pow2.(cscale)
-        rmax, rmin = extremes(A ./ cscale', 2)
+        rmax, rmin = extremes(divide_columns(A, cscale), 2)
         rmin[isinf.(rmin)] .= 0
         rscale = sqrt.(max.(rmin, damp .* rmax) .* rmax)
         rscale[rscale .== 0] .= 1
         rscale = pow2.(rscale)
     end
-    cscale = vec(maximum(A ./ rscale; dims = 1, init = 0.0))
+    cscale = vec(maximum(divide_rows(A, rscale); dims = 1, init = 0.0))
     cscale[cscale .== 0] .= 1
     return pow2.(cscale), rscale
 end
@@ -361,5 +418,5 @@ end
 function scaled_polytope(P::Polytope)
     M = [P.A; P.C]
     c = isempty(M) ? ones(nvars(P)) : first(gmscale(M))
-    return Polytope(P.lower .* c, P.upper .* c, P.A ./ c', P.b, P.C ./ c', P.d), c
+    return Polytope(P.lower .* c, P.upper .* c, divide_columns(P.A, c), P.b, divide_columns(P.C, c), P.d), c
 end

@@ -18,7 +18,7 @@ hull. `R` is sparse, so `G` and `E` keep the sparsity of the constraints.
 - `fixed`: the variables whose lower and upper bounds are equal.
 """
 struct SparseWarmup <: AbstractModel
-    polytope::Polytope
+    polytope::Polytope{SparseMatrixCSC{Float64, Int}}
     center::Vector{Float64}
     R::SparseMatrixCSC{Float64, Int}
     Rinv::SparseMatrixCSC{Float64, Int}
@@ -77,12 +77,14 @@ direction of its equalities' null space; inequalities that hold with equality ov
 polytope raise an `ArgumentError`, as finding them takes the linear programs of `warmup`.
 """
 function sparse_warmup(P::Polytope; optimizer = HiGHS.Optimizer, atol::Real = 1.0e-8)
+    P = sparse_matrices(P)
     n = nvars(P)
     all(isfinite, P.lower) && all(isfinite, P.upper) ||
         throw(ArgumentError("sparse_warmup needs finite lower and upper bounds on every variable"))
     all(P.lower .<= P.upper) || throw(ArgumentError("the polytope is empty: a lower bound exceeds its upper bound"))
     fixed = findall(P.lower .== P.upper)
-    C, d = unit_rows(P.C, P.d, P.cnorms)
+    # the equalities, `p × n` for `p` rows, dense for the pivoted QR of `independent_rows`
+    C, d = unit_rows(Matrix(P.C), P.d, P.cnorms)
     Ceq, deq = independent_rows([C; coordinate_rows(fixed, n)], [d; P.lower[fixed]]; atol)
     E0 = sparse(Ceq)
     M, q = inequality_rows(P, fixed)

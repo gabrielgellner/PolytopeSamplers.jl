@@ -15,7 +15,7 @@ using LinearAlgebra: LAPACK, Cholesky, Diagonal, Hermitian, I, Symmetric, UpperT
     ColumnNorm, normalize!, nullspace, pinv, qr, rank, rdiv!, svd, svdvals, transpose!
 using SHA: SHA2_256_CTX, digest!, update!
 using Serialization: deserialize, serialize
-using SparseArrays: SparseMatrixCSC, nonzeros, nzrange, rowvals, sparse
+using SparseArrays: SparseMatrixCSC, issparse, nonzeros, nzrange, rowvals, sparse
 using Random: AbstractRNG, Xoshiro, default_rng, randexp, randn!, seed!
 # FFTW implements the FFTs of MCMCDiagnosticTools' FFTAutocovMethod
 using FFTW: FFTW

@@ -11,6 +11,7 @@
 using LinearAlgebra: Diagonal, I, eigvals
 using PolytopeSamplers: Polytope
 using Random: AbstractRNG
+using SparseArrays: sparse
 
 # A web is an S×S Bool matrix with `web[i, j]` when species `j` eats species `i`.
 
@@ -97,18 +98,21 @@ sign_in_A(kind) = kind === :gain ? 1.0 : -1.0
 function polytope(fw::FoodWebPolytope)
     n, S = length(fw.coordinates), length(fw.x)
     index = Dict(c => k for (k, c) in enumerate(fw.coordinates))
-    # Row i of r + A x = 0
-    C = zeros(S, n)
-    for (k, (kind, i, j)) in enumerate(fw.coordinates)
-        C[i, k] = sign_in_A(kind) * fw.x[j]
-    end
+    # Sparse matrices: at 200 species the 6073 × 12 341 matrix of the inequalities has
+    # 12 146 nonzeros and would take 600 MB dense. Row i of r + A x = 0 has one nonzero per
+    # column.
+    C = sparse(
+        [i for (_, i, _) in fw.coordinates], 1:n,
+        [sign_in_A(kind) * fw.x[j] for (kind, _, j) in fw.coordinates], S, n,
+    )
     # γ - λ ≤ 0 for each link
     links = [(i, j) for (kind, i, j) in fw.coordinates if kind === :loss]
-    A = zeros(length(links), n)
-    for (row, (i, j)) in enumerate(links)
-        A[row, index[(:gain, j, i)]] = 1
-        A[row, index[(:loss, i, j)]] = -1
-    end
+    m = length(links)
+    A = sparse(
+        repeat(1:m, inner = 2),
+        [index[c] for (i, j) in links for c in ((:gain, j, i), (:loss, i, j))],
+        repeat([1.0, -1.0], m), m, n,
+    )
     return Polytope(zeros(n), fill(5.0, n); A, b = zeros(length(links)), C, d = -fw.r)
 end
 
