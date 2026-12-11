@@ -40,7 +40,7 @@ With `warmup(P; extremes = false)` (the default), `points` and `zpoints` have no
 [`ACHR`](@ref) computes the extreme points when a chain first needs them.
 """
 struct Warmup <: AbstractModel
-    polytope::Polytope
+    polytope::Polytope{Matrix{Float64}}
     points::Matrix{Float64}
     center::Vector{Float64}
     transform::Matrix{Float64}
@@ -59,7 +59,7 @@ function Warmup(
         removed::Integer = 0, optimizer = HiGHS.Optimizer, bounded::Bool = true,
     )
     return Warmup(
-        P, points, center, transform, G, h, zpoints, radius, rounded, removed, bounded,
+        dense(P), points, center, transform, G, h, zpoints, radius, rounded, removed, bounded,
         WarmupCache(nothing, nothing, nothing, nothing, optimizer, ReentrantLock()),
     )
 end
@@ -354,11 +354,12 @@ function warmup(
     return round_slice!(rng, P, warmup_slice(P; extremes, prune, optimizer, atol), rounding, optimizer)
 end
 
-# The steps of `warmup` before rounding: bounds closer than `atol` fixed, the variables
+# The steps of `warmup` before rounding, on a dense copy of `P`: bounds closer than `atol` fixed, the variables
 # scaled, redundant constraints removed, and the slice `x̄ = center + T z`, `G z ≤ h` of the
 # equalities that hold over the polytope. `benchmark/scaling.jl` times its phases through
 # `timings`, a `Dict{Symbol, Float64}` that `timed` fills, and those of `round_slice!`.
 function warmup_slice(P::Polytope; extremes::Bool, prune::Bool, optimizer, atol::Real, timings = nothing)
+    P = dense(P)
     n = nvars(P)
     F, gap = fix_close_bounds(P, atol)
     gap > THIN_TOL && thin_warning(gap, atol)
@@ -389,6 +390,7 @@ end
 # The rest of `warmup`: round the slice `s` of `warmup_slice` in place by `rounding`, check
 # it, and return the `Warmup` of `P`
 function round_slice!(rng::AbstractRNG, P::Polytope, s, rounding::Symbol, optimizer; timings = nothing)
+    P = dense(P)
     (; S, c, removed, points, center, T, G, h) = s
     timed(() -> round!(Val(rounding), rng, S, center, T, G, h, optimizer), timings, :rounding)
     timed(() -> check_warmup!(S, center, T, G, h, optimizer), timings, :check)

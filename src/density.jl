@@ -127,6 +127,7 @@ function GaussianTarget(w::Warmup, μ::AbstractVector{<:Real}, Σ::AbstractMatri
 end
 
 function GaussianTarget(P::Polytope, μ, Σ; whiten::Bool = false, optimizer = HiGHS.Optimizer, kwargs...)
+    P = dense(P)
     polytope_isbounded(P, optimizer) && return GaussianTarget(warmup(P; optimizer, kwargs...), μ, Σ; whiten)
     whiten && throw(ArgumentError("whiten applies to bounded polytopes; on an unbounded polyhedron the warmup is already rounded at the scale of the Gaussian"))
     length(μ) == nvars(P) || throw(DimensionMismatch("μ has length $(length(μ)), the polytope has $(nvars(P)) variables"))

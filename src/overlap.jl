@@ -96,6 +96,7 @@ function retained_fraction(
         optimizer = HiGHS.Optimizer, kwargs...,
     )
     check_run_args(; error, nchains, n, max_n)
+    P = dense(P)
     rows = map(s -> step_rows(s, nvars(P)), steps)
     # Throws when P is empty or unbounded; every later body is a subset of P
     build(K) = warmup(rng, K; atol, optimizer, kwargs...)
@@ -150,6 +151,7 @@ retained_fraction(P::Polytope, steps...; kwargs...) = retained_fraction(default_
 # that `atol` is a distance in `x`
 function step_rows(step::Polytope, n)
     nvars(step) == n || throw(DimensionMismatch("a step has $(nvars(step)) variables, P has $n"))
+    step = dense(step)
     lo = findall(isfinite, step.lower)
     hi = findall(isfinite, step.upper)
     E = zeros(length(lo) + length(hi), n)

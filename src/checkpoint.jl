@@ -139,7 +139,7 @@ function load_warmup(path::AbstractString; polytope = nothing, optimizer = HiGHS
     data isa NamedTuple && get(data, :format, 0) == CHECKPOINT_FORMAT && haskey(data, :transform) ||
         throw(ArgumentError("$path is not a warmup saved by PolytopeSamplers"))
     p = data.polytope
-    P = Polytope(p.lower, p.upper, p.A, p.b, p.C, p.d)
+    P = dense(Polytope(p.lower, p.upper, p.A, p.b, p.C, p.d))
     constraint_hash(P) == data.polytope_sha256 ||
         throw(ArgumentError("the polytope in $path does not match its recorded constraint hash"))
     polytope === nothing || constraint_hash(polytope) == data.polytope_sha256 ||

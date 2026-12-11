@@ -14,7 +14,10 @@ function constraint_hash(P::Polytope)
     ctx = SHA2_256_CTX()
     for a in (P.lower, P.upper, P.A, P.b, P.C, P.d)
         update!(ctx, reinterpret(UInt8, Int64[size(a)...]))
-        update!(ctx, reinterpret(UInt8, vec(a .+ 0.0))) # -0.0 + 0.0 is 0.0
+        # column by column, so that a sparse matrix hashes as its dense copy
+        for j in axes(a, 2)
+            update!(ctx, reinterpret(UInt8, collect(view(a, :, j)) .+ 0.0)) # -0.0 + 0.0 is 0.0
+        end
     end
     return bytes2hex(digest!(ctx))
 end

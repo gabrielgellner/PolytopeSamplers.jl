@@ -1,5 +1,9 @@
 using JuMP: JuMP
-using PolytopeSamplers: PolytopeSamplers, Polytope, isfeasible, least_distance
+using PolytopeSamplers: PolytopeSamplers, Polytope, isfeasible, least_distance, ranges, projection, warmup,
+    sparse_warmup, GaussianTarget
+using LinearAlgebra: I
+using Random: Xoshiro
+using SparseArrays: SparseMatrixCSC, nnz, sparse
 
 @testset "Polytope" begin
     triangle = Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0], b = [1.0])
@@ -97,4 +101,30 @@ end
     @test least_distance(Polytope([0.0, 0.0], [1.0e4, 1.0e4]; A = [1.0 1.0e3], b = [1.0e3]), [1.0e4, 1.0e4]) ≈ [1.0e3, 0.0] atol = 1.0e-6
     @test_throws ArgumentError least_distance(Polytope([0.0], [1.0]; A = ones(1, 1), b = [-1.0]))
     @test_throws DimensionMismatch least_distance(P, zeros(2))
+end
+
+@testset "sparse matrices (#176)" begin
+    A = [1.0 1.0 0.0; 0.0 1.0 1.0]
+    C = [1.0 0.0 1.0]
+    dense = Polytope(zeros(3), ones(3); A, b = [1.5, 1.2], C, d = [0.8])
+    P = Polytope(zeros(3), ones(3); A = sparse(A), b = [1.5, 1.2], C, d = [0.8])
+    @test P.A isa SparseMatrixCSC{Float64, Int} && P.C isa SparseMatrixCSC{Float64, Int}
+    @test Polytope(zeros(3), ones(3); A = view(A, :, :), b = zeros(2)).A isa Matrix{Float64}
+    @test_throws ArgumentError Polytope(zeros(3), ones(3); A = sparse([Inf 0.0 0.0]), b = [1.0])
+    @test PolytopeSamplers.constraint_hash(P) == PolytopeSamplers.constraint_hash(dense)
+    @test !isempty(P) && [0.4, 0.3, 0.4] in P && !([0.9, 0.9, 0.9] in P)
+    @test ranges(P) == ranges(dense)
+    @test ranges(P, [1.0 2.0 0.0]) == ranges(dense, [1.0 2.0 0.0])
+    @test least_distance(P) ≈ least_distance(dense)
+    @test projection(P, [1.0 0.0 0.0; 0.0 1.0 0.0]) ≈ projection(dense, [1.0 0.0 0.0; 0.0 1.0 0.0])
+    @test intersect(P, P).A isa SparseMatrixCSC
+    # Scaling divides the stored entries only
+    @test nnz(first(PolytopeSamplers.scaled_polytope(P)).A) == nnz(P.A)
+    # `warmup` works on a dense copy, so it gives the same warmup
+    w, wd = warmup(Xoshiro(1), P), warmup(Xoshiro(1), dense)
+    @test w.polytope.A isa Matrix{Float64}
+    @test w.center == wd.center && w.transform == wd.transform && w.G == wd.G
+    @test GaussianTarget(P, fill(0.5, 3), Matrix(0.1I, 3, 3)) isa PolytopeSamplers.Target
+    sw, swd = sparse_warmup(P), sparse_warmup(dense)
+    @test sw.G ≈ swd.G && sw.h ≈ swd.h && sw.E ≈ swd.E
 end
