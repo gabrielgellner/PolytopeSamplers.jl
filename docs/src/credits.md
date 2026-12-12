@@ -13,7 +13,7 @@ the metadata.
 
 | Project | License | Adapted for |
 |---|---|---|
-| [volesti](https://github.com/GeomScale/volesti) | LGPL-3.0 | maximum-volume ellipsoid, accelerated billiard walk, MMCS rounding phases, cooling-balls volume schedule, sampling tests |
+| [volesti](https://github.com/GeomScale/volesti) | LGPL-3.0 | maximum-volume ellipsoid, accelerated billiard walk, MMCS rounding phases, cooling-balls and cooling-Gaussians volume schedules, sampling tests |
 | [PolyRound](https://gitlab.com/csb.ethz/PolyRound) | MIT | ellipsoid rounding safeguards, tests |
 | [hops / hopsy](https://github.com/modsim/hopsy) | MIT | coordinate hit-and-run slack updates and cyclic scan, tests |
 | [polytopewalk](https://github.com/ethz-randomwalk/polytopewalk) | MIT | Dikin and Vaidya walks |

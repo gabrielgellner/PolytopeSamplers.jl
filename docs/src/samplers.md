@@ -110,15 +110,18 @@ Effective samples per second after ellipsoid rounding, with R̂ where it was abo
 Sampling used at most 3 GB. Time limits the size of web the package handles before memory
 does: at 200 species the linear programs that prune redundant constraints took more than 30
 minutes, and at 100 species the billiard walk needs about 2.5 minutes per 1000 effective
-samples. CRHMC and `volume` are practical up to about 30 species.
+samples. CRHMC is practical up to about 30 species. The `volume` column used cooling balls;
+cooling Gaussians, the default from 100 dimensions since 0.11, took 30 s at 30 species and
+28 minutes at 60 (see [Volume](@ref)).
 
 [`sparse_warmup`](@ref) skips pruning and the dense rounding. It solves one linear program,
 finds the analytic center by Newton steps and rounds by the Dikin ellipsoid there, so the
 constraint matrices stay sparse. The billiard walk and CRHMC then move in all the
 variables, the billiard walk with directions projected onto the equalities and CRHMC with
 the barrier metric of each block of variables and a dense factor of the `p × p` matrix of
-the `p` equalities. It needs every variable bounded and no equalities hidden among the
-inequalities. Above 60 species the webs of this table are thinner than those above: their
+the `p` equalities. It needs every variable bounded. Inequalities that hold with equality over the polytope
+are found by linear programs, as in `warmup`, and the variables they fix or tie to another
+leave the problem. Above 60 species the webs of this table are thinner than those above: their
 growth rates stop 1.5 × 10⁻⁴ short of the edge of the feasible set, which matches the
 inscribed radius of the drawn webs at 15 to 60 species (`just bench-sparse`, one thread, 4
 chains of up to 10 minutes):

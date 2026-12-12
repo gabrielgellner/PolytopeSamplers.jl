@@ -333,10 +333,15 @@ simplex_std(n) = sqrt((n - 1) / (n^2 * (n + 1)))
                 (Polytope(zeros(60), ones(60); A = ones(1, 60), b = [1.0]), -sum(log, 1:60)),
             ]
             w = warmup(P)
-            z = [(v = volume(Xoshiro(100 + s), w); (v.log_volume - exact) / v.log_stderr) for s in 1:50]
-            @printf "volume z-scores: rms %.2f, mean %.2f, %d of 50 within 2\n" sqrt(mean(abs2, z)) mean(z) count(<(2), abs.(z))
-            @test 0.7 < sqrt(mean(abs2, z)) < 1.4
-            @test count(<(2), abs.(z)) >= 42
+            # With volesti's bound of 2 on the relative variance of a Gaussian ratio, the
+            # simplices gave means of -0.6 and -0.7 (#181)
+            for cooling in (:balls, :gaussians)
+                z = [(v = volume(Xoshiro(100 + s), w; cooling); (v.log_volume - exact) / v.log_stderr) for s in 1:50]
+                @printf "volume z-scores (%s): rms %.2f, mean %.2f, %d of 50 within 2\n" cooling sqrt(mean(abs2, z)) mean(z) count(<(2), abs.(z))
+                @test 0.7 < sqrt(mean(abs2, z)) < 1.4
+                @test abs(mean(z)) < 0.5
+                @test count(<(2), abs.(z)) >= 42
+            end
         end
     end
 end
