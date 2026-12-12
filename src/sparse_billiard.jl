@@ -75,15 +75,14 @@ function start_state(method::PolytopeSampler, model::SparseWarmup, x::AbstractVe
     return update_x!(state)
 end
 
-# `x = center + R y`, with fixed variables set to their bound, as the projection holds them
-# only to rounding error
+# `x = center + R y`, with the fixed variables at their values in `center`
 function sparse_point!(x, w::SparseWarmup, y)
     mul!(x, w.R, y)
     for i in eachindex(x)
         x[i] += w.center[i]
     end
     for j in w.fixed
-        x[j] = w.polytope.lower[j]
+        x[j] = w.center[j]
     end
     return x
 end

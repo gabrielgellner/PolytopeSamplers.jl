@@ -36,8 +36,10 @@ use is sampling the interaction strengths of food webs consistent with an equili
   and ACHR. `ranges` gives each coordinate's minimum and maximum (flux variability
   analysis).
 - `src/sparse_warmup.jl`: `sparse_warmup` and `SparseWarmup`, for polytopes with many
-  variables and sparse constraints: every variable bounded, no implicit equalities. One
-  linear program (the Chebyshev center in the affine hull), the analytic center by Newton
+  variables and sparse constraints: every variable bounded. One linear program (the
+  Chebyshev center in the affine hull), more when inequalities hold with equality (found as
+  in `warmup`; a row of one variable fixes it, and fixed variables leave the problem), the
+  analytic center by Newton
   steps, and the rounding `R = H^{-1/2}` by the Dikin ellipsoid there, computed block by
   block over the variables that share an inequality; `G = M R` and `E = C R` stay sparse.
 - `src/sparse_billiard.jl`: the billiard walk on a `SparseWarmup`, in all `n` variables

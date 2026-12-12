@@ -3,6 +3,7 @@ using Random: Xoshiro
 using LinearAlgebra: Diagonal, I, norm
 using AllocCheck: check_allocs
 using JET: @test_opt
+using JuMP: JuMP
 
 include(joinpath(@__DIR__, "..", "examples", "foodweb_study.jl"))
 
@@ -17,6 +18,34 @@ function small_food_web()
     rng = Xoshiro(2026)
     web = generalized_cascade_network(rng, 15, 0.15)
     return feasible_food_web(rng, web, pyramid_biomass(rng, web)).P
+end
+
+# A food web of `S` species whose growth rates sit on the edge of the feasible set: those of
+# a random interior point moved toward random ones as far as the polytope stays nonempty, as
+# `benchmark/sparse.jl` builds its webs above 60 species
+function edge_food_web(S)
+    rng = Xoshiro(2026)
+    web = generalized_cascade_network(rng, S, 0.15)
+    x = pyramid_biomass(rng, web)
+    coordinates = FoodWebPolytope(web, x, zeros(S)).coordinates
+    index = Dict(c => k for (k, c) in enumerate(coordinates))
+    θ = 5 .* rand(rng, length(coordinates))
+    for (k, (kind, i, j)) in enumerate(coordinates)
+        kind === :gain && (θ[k] = rand(rng) * θ[index[(:loss, j, i)]])
+    end
+    P0 = polytope(FoodWebPolytope(x, zeros(S), coordinates))
+    r0 = -(P0.C * θ)
+    r1 = growth_rates(rng, web)
+    model = JuMP.Model(PolytopeSamplers.HiGHS.Optimizer)
+    JuMP.set_silent(model)
+    y = JuMP.@variable(model, [1:length(coordinates)])
+    t = JuMP.@variable(model, lower_bound = 0, upper_bound = 1.0e6)
+    JuMP.@constraint(model, P0.lower .<= y .<= P0.upper)
+    JuMP.@constraint(model, P0.A * y .<= P0.b)
+    JuMP.@constraint(model, P0.C * y .+ t .* (r1 .- r0) .== -r0)
+    JuMP.@objective(model, Max, t)
+    JuMP.optimize!(model)
+    return polytope(FoodWebPolytope(x, r0 .+ JuMP.value(t) .* (r1 .- r0), coordinates))
 end
 
 @testset "sparse_warmup" begin
@@ -64,6 +93,41 @@ end
         @test moments_match(d, [0.5], [sqrt(1 / 12)])
     end
 
+    # Inequalities that hold with equality over the polytope (#118): x₁ + x₂ = 1 as two
+    # inequalities, x₃ pinned at 0 by an inequality, and x₃ fixed by an explicit equality,
+    # which leaves x₃ in no row of the barrier Hessian
+    @testset "implicit equalities ($name, $method, seed $seed)" for (name, P, μ, σ) in (
+                ("segment", Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0; -1.0 -1.0], b = [1.0, -1.0]), [0.5, 0.5], fill(sqrt(1 / 12), 2)),
+                ("pinned", Polytope(zeros(3), ones(3); A = [1.0 1.0 0.0; 0.0 0.0 1.0], b = [1.0, 0.0]), [1 / 3, 1 / 3, 0.0], [sqrt(1 / 18), sqrt(1 / 18), 0.0]),
+                ("fixed by an equality", Polytope(zeros(3), ones(3); A = [1.0 1.0 0.0], b = [1.0], C = [0.0 0.0 1.0], d = [0.3]), [1 / 3, 1 / 3, 0.3], [sqrt(1 / 18), sqrt(1 / 18), 0.0]),
+            ), method in (BilliardWalk(), CRHMC()), seed in 1:2
+        w = sparse_warmup(P)
+        @test dimension(w) == count(>(0), σ) - (name == "segment")
+        X = sample(Xoshiro(seed), w, method, MCMCSerial(), 2_000, 4; progress = false)
+        Y = reduce(hcat, X)
+        @test all(x -> isfeasible(P, x; atol = 1.0e-9), eachcol(Y))
+        varying = findall(>(0), σ)
+        @test all(i -> maximum(abs, Y[i, :] .- μ[i]) < 1.0e-9, setdiff(eachindex(σ), varying))
+        @test moments_match(diagnostics([x[varying, :] for x in X]), μ[varying], σ[varying])
+    end
+
+    # Growth rates on the edge of the feasible set leave inequalities that hold with
+    # equality, and variables fixed at a bound; the 20-species web needs two programs
+    @testset "food web on the edge of its feasible set (#118)" begin
+        for S in (15, 20)
+            P = edge_food_web(S)
+            w, wd = sparse_warmup(P), warmup(P)
+            @test dimension(w) == dimension(wd)
+            # The variables that `warmup` fixes are fixed here, or held by the equalities to
+            # rounding error: their projection onto the slice can stay above ROW_TOL
+            fixed = PolytopeSamplers.fixed_coordinates(wd)
+            @test w.fixed ⊆ fixed
+            X = sample(Xoshiro(1), w, BilliardWalk(), 500; progress = false)
+            @test all(j -> -(reverse(extrema(view(X, j, :)))...) < 1.0e-9, fixed)
+            @test all(x -> isfeasible(P, x; atol = 1.0e-9), eachcol(X))
+        end
+    end
+
     # The means of the 15-species food web agree with those of the billiard walk on `warmup`
     @testset "food web" begin
         P = small_food_web()
@@ -100,8 +164,8 @@ end
     @testset "errors" begin
         @test_throws ArgumentError sparse_warmup(Polytope([0.0, 0.0], [1.0, Inf]))
         @test_throws ArgumentError sparse_warmup(Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0], b = [-1.0]))
-        # x₁ + x₂ = 1 as two inequalities: an equality that only linear programs find
-        @test_throws ArgumentError sparse_warmup(Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0; -1.0 -1.0], b = [1.0, -1.0]))
+        # 1e-9 wide in x₂, below the solver's accuracy, so its bounds count as equalities
+        @test dimension(sparse_warmup(Polytope([0.0, 0.0], [1.0, 1.0e-9]))) == 1
         @test_throws ArgumentError sparse_warmup(Polytope(zeros(1001), ones(1001); A = ones(1, 1001), b = [1.0]))
         w = sparse_warmup(triangle)
         @test_throws ArgumentError sample(Xoshiro(1), w, HitAndRun(), 10; progress = false)
