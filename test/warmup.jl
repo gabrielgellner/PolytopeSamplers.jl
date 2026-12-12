@@ -158,6 +158,13 @@ include(joinpath(@__DIR__, "fixtures", "wide_range_foodweb.jl"))
         lower, upper = ranges(P)
         @test lower ≈ [0, 0, 0.5, 0] atol = 1.0e-9
         @test upper ≈ [1, 1, 0.5, 1] atol = 1.0e-9
+        # Chunks of programs on separate models give the ranges of one model (#183)
+        lower, upper = ranges(P)
+        S, c = PolytopeSamplers.scaled_polytope(P)
+        for chunks in (2, 3)
+            l, u = PolytopeSamplers.parallel_ranges(S, PolytopeSamplers.HiGHS.Optimizer, 4, i -> "coordinate $i", i -> i; chunks)
+            @test isapprox(l ./ c, lower; atol = 1.0e-9) && isapprox(u ./ c, upper; atol = 1.0e-9)
+        end
         # Ranges of linear combinations, as limSolve's varranges (#171)
         lower, upper = ranges(simplex, [1.0 1 0; 1 -1 0; 2 3 4])
         @test lower ≈ [0, -1, 0] atol = 1.0e-9

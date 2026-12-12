@@ -190,8 +190,9 @@ Metabolic modeling calls this flux variability analysis. A coordinate with
 `lower[i] == upper[i]` is fixed by the constraints, and a narrow range means that the
 constraints nearly determine it.
 
-For a warmup the extreme points of `warmup(P; extremes = true)` give the ranges without
-further programs. Otherwise the programs are solved on first use and kept in the warmup for
+For a polytope the programs run in one task per thread (start Julia with `-t`), each on a
+model of its own whose programs start from the basis of the one before. For a warmup the
+extreme points of `warmup(P; extremes = true)` give the ranges without further programs. Otherwise the programs are solved on first use and kept in the warmup for
 later calls and for [`ACHR`](@ref) chains.
 
 The ranges of samples lie inside these and can fall well short of them in thin corners of
@@ -211,7 +212,7 @@ julia> upper
  1.0
 ```
 """
-ranges(P::Polytope; optimizer = HiGHS.Optimizer) = point_ranges(coordinate_extremes(P, optimizer))
+ranges(P::Polytope; optimizer = HiGHS.Optimizer) = coordinate_ranges(P, optimizer)
 ranges(w::Warmup) = point_ranges(extreme_points(check_bounded(w, "ranges")))
 
 point_ranges(points) = (vec(minimum(points; dims = 2)), vec(maximum(points; dims = 2)))
@@ -227,18 +228,48 @@ function ranges(P::Polytope, A::AbstractMatrix{<:Real}; optimizer = HiGHS.Optimi
     all(isfinite, A) || throw(ArgumentError("A must be finite"))
     # In the scaled variables `y = c .* x` of `warmup`, row `a` is `(a ./ c) ⋅ y`
     S, c = scaled_polytope(P)
+    B = divide_columns(A, c)
+    return parallel_ranges(S, optimizer, size(A, 1), i -> "row $i of A", i -> view(B, i, :))
+end
+
+# The minimum and maximum of each coordinate, from `2n` linear programs on the scaled
+# polytope. `ranges` needs only the optimal values, so it keeps no `n × 2n` matrix of
+# extreme points, which takes 2.4 GB at 12 341 variables.
+function coordinate_ranges(P::Polytope, optimizer)
+    S, c = scaled_polytope(P)
+    lower, upper = parallel_ranges(S, optimizer, nvars(P), i -> "coordinate $i", i -> i)
+    return lower ./ c, upper ./ c
+end
+
+# The minimum and maximum over the polytope `S` of `count` objectives, in chunks run as
+# tasks, one per thread, with a model each, as `remove_redundant` runs its programs. Each
+# program starts from the basis of the one before it on the same model. `objective(i)` is a
+# coordinate or a row of coefficients, named `what(i)` in errors.
+function parallel_ranges(S::Polytope, optimizer, count::Integer, what, objective; chunks::Integer = Threads.nthreads())
+    lower, upper = zeros(count), zeros(count)
+    # An empty run still checks that the polytope is not empty
+    runs = count == 0 ? [1:0] : collect(Iterators.partition(1:count, cld(count, max(chunks, 1))))
+    tasks = map(runs) do run
+        Threads.@spawn ranges_run!(lower, upper, S, optimizer, run, what, objective)
+    end
+    foreach(fetched, tasks)
+    return lower, upper
+end
+
+function ranges_run!(lower, upper, S, optimizer, run, what, objective)
     s = LPState(S, optimizer)
     solve!(s.model)
     check_feasible(s.model)
-    lower, upper = zeros(size(A, 1)), zeros(size(A, 1))
-    for i in axes(A, 1)
-        r = A[i, :] ./ c
+    for i in run
+        o = objective(i)
+        f = o isa Integer ? (y -> y[o]) : (y -> linear_expression(o, y))
         for (sense, out) in ((MIN_SENSE, lower), (MAX_SENSE, upper))
-            what = "the $(sense == MIN_SENSE ? "minimum" : "maximum") of row $i of A"
-            out[i] = dot(r, checked_point(extreme_point!(s, S, optimizer, sense, y -> linear_expression(r, y)), what))
+            name = "the $(sense == MIN_SENSE ? "minimum" : "maximum") of $(what(i))"
+            p = checked_point(extreme_point!(s, S, optimizer, sense, f), name)
+            out[i] = o isa Integer ? p[o] : dot(o, p)
         end
     end
-    return lower, upper
+    return
 end
 
 ranges(w::Warmup, A) = ranges(check_bounded(w, "ranges").polytope, A; optimizer = w.cache.optimizer)
@@ -701,7 +732,7 @@ end
 
 # The result of task `t`, rethrowing the error that stopped it in place of the
 # `TaskFailedException` that wraps it
-function fetched(t)
+function fetched(t::Task)
     wait(t; throw = false)
     istaskfailed(t) && throw(t.exception)
     return fetch(t)
