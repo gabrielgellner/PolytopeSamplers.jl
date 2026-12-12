@@ -125,26 +125,31 @@ chains of up to 10 minutes):
 
 | S | variables | dimension k | sparse_warmup | sampler | ESS/s | R̂ | steps per ESS | time per step | peak memory |
 |---|---|---|---|---|---|---|---|---|---|
-| 30 | 294 | 264 | 0.019 s | BilliardWalk | 375 | 1.01 | 7 | 0.4 ms | 1.1 GB |
-| 30 | 294 | 264 | 0.019 s | CRHMC | 60 | 1.00 | 125 | 0.14 ms | 1.1 GB |
-| 60 | 1 160 | 1 100 | 0.066 s | BilliardWalk | 23 | 1.00 | 8 | 5.6 ms | 1.4 GB |
-| 60 | 1 160 | 1 100 | 0.066 s | CRHMC | 13 | 1.00 | 135 | 0.7 ms | 1.4 GB |
-| 100 | 3 077 | 2 977 | 0.42 s | BilliardWalk | 3.2 | 1.01 | 8 | 41 ms | 1.6 GB |
-| 100 | 3 077 | 2 977 | 0.42 s | CRHMC | 3.5 | 1.00 | 188 | 1.9 ms | 1.6 GB |
-| 200 | 12 341 | 12 141 | 9.7 s | BilliardWalk | 0.086 | 1.02 | 10 | 1100 ms | 3 GB |
-| 200 | 12 341 | 12 141 | 9.7 s | CRHMC | 0.45 | 1.04 | 385 | 7.1 ms | 3 GB |
+| 30 | 294 | 264 | 0.009 s | BilliardWalk | 378 | 1.01 | 7 | 0.4 ms | 1.2 GB |
+| 30 | 294 | 264 | 0.009 s | CRHMC | 61 | 1.00 | 125 | 0.14 ms | 1.2 GB |
+| 60 | 1 160 | 1 100 | 0.067 s | BilliardWalk | 23 | 1.00 | 8 | 5.6 ms | 1.5 GB |
+| 60 | 1 160 | 1 100 | 0.067 s | CRHMC | 13 | 1.00 | 135 | 0.71 ms | 1.6 GB |
+| 100 | 3 077 | 2 977 | 0.42 s | BilliardWalk | 3.2 | 1.01 | 8 | 41 ms | 1.7 GB |
+| 100 | 3 077 | 2 977 | 0.42 s | CRHMC | 3.7 | 1.00 | 181 | 1.8 ms | 1.7 GB |
+| 200 | 12 341 | 12 141 | 9.7 s | BilliardWalk | 0.085 | 1.02 | 10 | 1100 ms | 2.1 GB |
+| 200 | 12 341 | 12 141 | 9.7 s | CRHMC | 0.33 | 1.04 | 531 | 7.3 ms | 2.1 GB |
 
 The billiard walk needs about 10 steps per effective sample at every size, and each step
 grows longer with the web: at 200 species a step makes about 8600 reflections. CRHMC needs
-125 to 385 steps per effective sample in these runs, and its steps grow more slowly, from
-0.14 ms to 7.1 ms. The two tie at 100 species, and at 200 species CRHMC gives 5 times the
-effective samples per second. Its chains at 200 species reached R̂ 1.04 in 10 minutes and
+125 to 531 steps per effective sample in these runs, and its steps grow more slowly, from
+0.14 ms to 7.3 ms. The two tie at 100 species, and at 200 species CRHMC gives about 4 times
+the effective samples per second; the effective sample sizes of 10-minute runs vary at that
+size, and an earlier run gave 5 times (0.45 ESS/s). Its chains at 200 species reached R̂ 1.04 in 10 minutes and
 1.005 in 40, with 229 steps per effective sample; at 30 species a longer run needed 71. Less
 than 0.1% of its integrations at 200 species failed. At 100 species the means of its 3077
 variables differed from the billiard walk's by z-scores with root mean square 1.01, and 8
 exceeded 3, as chance predicts. Use `sparse_warmup` above about 1000 variables, where
 `warmup` spends minutes on pruning and rounding, with the billiard walk up to about 3000
 variables and CRHMC above; below 1000 variables, `warmup` with the billiard walk samples faster.
+
+[`ranges`](@ref) solves its `2n` linear programs in one task per thread. On the webs of this
+table it took 19 s at 100 species and 13 minutes at 200 on one thread, and 5.8 s and
+4.8 minutes on four.
 
 ## Robustness
 

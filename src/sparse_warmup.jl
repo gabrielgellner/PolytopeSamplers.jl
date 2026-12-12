@@ -60,9 +60,9 @@ variables) and 9.7 s at 200 (12 341 variables), where `warmup` took 7 minutes an
 30 minutes. The billiard walk then needed about 10 steps per effective sample, at
 `O(m + n)` per reflection for `m` bounds and inequalities and `n` variables, and its steps
 grow longer with the polytope. A CRHMC step costs `O(m + n + p³)` for `p` equalities and
-needed 125 to 385 steps per effective sample, at 0.14 ms per step at 30 species and 7.1 ms
-at 200. The two tie at about 3000 variables, CRHMC gave 5 times the effective samples per
-second at 12 341, and `warmup`'s billiard walk is faster below about 1000 (see the Large food
+needed 125 to 531 steps per effective sample, at 0.14 ms per step at 30 species and 7.3 ms
+at 200. The two tie at about 3000 variables, CRHMC gave 4 to 5 times the effective samples
+per second at 12 341, and `warmup`'s billiard walk is faster below about 1000 (see the Large food
 webs section of the samplers page).
 
 The rounding works block by block: variables that share an inequality form a block, and a
