@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.0] - 2026-12-12
+
+### Bug Fixes
+
+- **online**: Estimate the standard errors of online summaries by lugsail batch means, with 64 to 128 batches (#222)
+
+### Documentation
+
+- Shorten the README, note that the package was developed with Claude Code, and move the 2019 migration notes to the manual
+- Split the API reference into one page per section
+- **sampler**: Add the longer CRHMC runs on large food webs to the sampler guidance (#233)
+
+### Features
+
+- **benchmark**: Add the scaling benchmark of warmup and sampling on food webs of 15 to 200 species (#175)
+- **sampler**: Add sparse_warmup and the billiard walk in the original variables for large sparse polytopes (#177)
+- **sampler**: Add CRHMC on a SparseWarmup for large sparse polytopes (#231)
+- **polytope**: Store sparse constraint matrices in Polytope (#176)
+- **warmup**: Find the inequalities that hold with equality in sparse_warmup (#118)
+- **warmup**: Substitute the inequalities of two variables that hold with equality in sparse_warmup (#239)
+
+### Performance
+
+- **warmup**: Solve the linear programs of ranges in parallel tasks and keep only their optima (#183)
+
 ## [0.9.0] - 2026-12-10
 
 ### Breaking Changes
