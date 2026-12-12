@@ -85,9 +85,10 @@ use is sampling the interaction strengths of food webs consistent with an equili
   an Arrow IPC stream under a lock, and the file is closed in a `finally`.
 - `src/adaptive.jl`: `sample_until_converged` (chains lengthened until ESS and R̂ targets, thinned to bound memory)
   and `mmcs`.
-- `src/volume.jl`: `volume`, multiphase Monte Carlo with cooling balls (schedule adapted from
-  volesti), each ratio from coordinate hit-and-run chains on polytope ∩ ball run to a Monte
-  Carlo standard error, giving a standard error of the log volume.
+- `src/volume.jl`: `volume`, multiphase Monte Carlo with cooling balls or, from 100
+  dimensions, cooling Gaussians (schedules adapted from volesti), each ratio from coordinate
+  hit-and-run chains on polytope ∩ ball or on a truncated Gaussian run to a Monte Carlo
+  standard error, giving a standard error of the log volume.
 - `src/overlap.jl`: `intersect` of two polytopes and `retained_fraction`, the share of the
   volume that each step of added constraints keeps: exact for redundant, empty and
   lower-dimensional steps (linear programs), otherwise multiphase Monte Carlo that lowers
