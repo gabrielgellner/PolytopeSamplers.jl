@@ -3,12 +3,14 @@
 
 A polytope prepared by [`sparse_warmup`](@ref) for the billiard walk and CRHMC in its
 original variables. Points are `x = center + R * y` for `y` in `{y : G y ≤ h, E y = 0}`: `y` has one
-coordinate per variable not fixed by its bounds or an inequality, and the equalities `E y = 0` hold the walk in the polytope's affine
-hull. `R` is sparse, so `G` and `E` keep the sparsity of the constraints.
+coordinate per variable left after `sparse_warmup` fixes some and substitutes others, and
+the equalities `E y = 0` hold the walk in the polytope's affine hull. `R` is sparse, so `G`
+and `E` keep the sparsity of the constraints.
 
 - `polytope`: the [`Polytope`](@ref) sampled.
 - `center`: the analytic center of the polytope, the point `y = 0`.
-- `R`, `Rinv`: the rounding `R = H^{-1/2}` and its inverse `H^{1/2}`, for the Hessian
+- `R`, `Rinv`: the rounding `R = T H^{-1/2}`, with `T` the substitution of the variables
+  left, and `H^{1/2}` applied to those variables' values, for the Hessian
   `H = Σᵢ mᵢ mᵢᵀ / sᵢ²` of the logarithmic barrier at the center, over the unit rows `mᵢ`
   of the bounds and inequalities with slacks `sᵢ`. The unit ball in `y` is the Dikin
   ellipsoid, which lies inside the polytope.
@@ -16,8 +18,7 @@ hull. `R` is sparse, so `G` and `E` keep the sparsity of the constraints.
 - `E`: the equalities in `y`, independent rows.
 - `radius`: the radius of a ball around `y = 0` inside the polytope, at least 1.
 - `fixed`: the variables fixed by equal bounds, by inequalities that hold with equality or
-  by the equalities, at their values in `center`. `y` has no coordinate for the first two
-  kinds, and the equalities hold the third.
+  by the equalities, at their values in `center`.
 """
 struct SparseWarmup <: AbstractModel
     polytope::Polytope{SparseMatrixCSC{Float64, Int}}
@@ -78,11 +79,11 @@ Every variable needs finite lower and upper bounds. Fixed variables (equal bound
 dependent equalities are allowed. When the largest ball in the polytope has radius below
 `atol`, one more linear program finds the inequalities that hold with equality over the
 polytope (Freund, Roundy & Todd 1985, as in `warmup`), and they join the equalities; this
-repeats, up to 5 times, while the ball stays that small. A row of one variable fixes it, and
-fixed variables leave the problem. Each other row adds an equality, and every step factors
-the `p × p` matrix of the `p` equalities: on a 100-species food web whose growth rates lie
-on the edge of its feasible set, 1489 such rows made `p = 1589` and a CRHMC step take
-111 ms, against 1.9 ms for the web of 100 equalities. The
+repeats, up to 5 times, while the ball stays that small. A row of one variable fixes it, a row of two
+substitutes one for the other, and fixed and substituted variables leave the problem; the
+other rows join the equalities, whose `p × p` matrix every step factors. On a 100-species
+food web whose growth rates lie on the edge of its feasible set, 1587 of the 3077 variables
+left this way, and the 100 explicit equalities kept `p` at 99. The
 polytope must then have width above `atol` in every other direction, or an
 `ArgumentError` suggests [`warmup`](@ref).
 """
@@ -92,31 +93,30 @@ function sparse_warmup(P::Polytope; optimizer = HiGHS.Optimizer, atol::Real = 1.
     all(isfinite, P.lower) && all(isfinite, P.upper) ||
         throw(ArgumentError("sparse_warmup needs finite lower and upper bounds on every variable"))
     all(P.lower .<= P.upper) || throw(ArgumentError("the polytope is empty: a lower bound exceeds its upper bound"))
-    # The value of each fixed variable, NaN for the free ones. Fixed variables leave the
-    # problem, which then works in the free variables only.
-    value = [l == u ? l : NaN for (l, u) in zip(P.lower, P.upper)]
-    # The rows of `A` found to hold with equality
-    equal = Int[]
+    red = Reduction(P.lower, P.upper)
+    # The rows of `A` found to hold with equality, kept as equalities, and those of two
+    # variables, substituted
+    equal, substituted = Int[], Int[]
     # the equalities, `p × n` for `p` rows, dense for the pivoted QR of `independent_rows`
     C, d = unit_rows(Matrix(P.C), P.d, P.cnorms)
     A, b = unit_rows(P.A, P.b, P.anorms)
     rounds = 0
     while true
-        free = findall(isnan, value)
-        xf = replace(value, NaN => 0.0)
-        X = Matrix(A[equal, :])
-        Ceq, deq = independent_rows([C[:, free]; X[:, free]], [d .- C * xf; b[equal] .- X * xf]; atol)
-        M, q, origin = free_rows(P, A, b, free, xf, equal)
+        T, x0, roots = substitution(red)
+        X = [C; Matrix(A[equal, :])]
+        Ceq, deq = independent_rows(X * T, [d; b[equal]] .- X * x0; atol)
+        M, q, origin = reduced_rows(P, A, b, red, T, x0, [equal; substituted])
         M, q, ρ, E0, keep = rows_on_slice(M, q, Ceq, deq, atol)
         # A variable whose bounds are constant on the slice is fixed by the equalities
-        bylaw = sort!(unique(-o for o in origin[setdiff(eachindex(origin), keep)] if o < 0))
+        bylaw = unique(red.root[-o] for o in origin[setdiff(eachindex(origin), keep)] if o < 0)
         origin = origin[keep]
         xc, r = sparse_chebyshev_center(M, q, ρ, Ceq, deq, optimizer)
-        r > atol && return rounded_warmup(P, value, free, M, q, E0, xc, bylaw)
+        r > atol && return rounded_warmup(P, red, T, x0, roots, M, q, E0, xc, bylaw)
         # Inequalities that hold with equality over the polytope, as in `chebyshev_slice` of
-        # `warmup`: a row of one variable fixes it, as its bound does, and the other rows
-        # of `A` join the equalities. Another program follows while the ball stays small, as
-        # one can leave rows whose slack is near the solver's tolerance.
+        # `warmup`. A row of one coordinate of `y` fixes it, as a bound does; a row of two
+        # substitutes one for the other; the other rows of `A` join the equalities. Another
+        # program follows while the ball stays small, as one can leave rows whose slack is
+        # near the solver's tolerance.
         rounds += 1
         tight = rounds <= MAX_EQUALITY_ROUNDS ? sparse_implicit_equalities(M, q, Ceq, deq, optimizer) : Int[]
         isempty(tight) && throw(ArgumentError(thin_error(atol)))
@@ -124,39 +124,114 @@ function sparse_warmup(P::Polytope; optimizer = HiGHS.Optimizer, atol::Real = 1.
         rv, nz = rowvals(Mt), nonzeros(Mt)
         for i in tight
             range = nzrange(Mt, i)
+            # the roots of `y` here, which earlier rows of this round may have fixed or joined
             if length(range) == 1
                 l = only(range)
-                value[free[rv[l]]] = q[i] / nz[l]
+                fix!(red, roots[rv[l]], q[i] / nz[l])
+            elseif length(range) == 2 && origin[i] > 0
+                k, l = range
+                relate!(red, roots[rv[k]], nz[k], roots[rv[l]], nz[l], q[i])
+                push!(substituted, origin[i])
             else
-                push!(equal, origin[i])
+                origin[i] > 0 && push!(equal, origin[i])
             end
         end
     end
     return
 end
 
-# The bounds of the free variables and the inequalities of `P` other than the rows `equal`,
-# with the fixed variables at their values `xf`, as unit rows of `M y ≤ q` in the free
-# variables `y`, and the row of `A` that each comes from (`-j` for a bound of free variable `j`)
-function free_rows(P::Polytope, A, b, free, xf, equal)
-    nf = length(free)
-    rows = setdiff(axes(A, 1), equal)
-    M = [
-        sparse(1:nf, 1:nf, ones(nf), nf, nf);
-        sparse(1:nf, 1:nf, -ones(nf), nf, nf);
-        A[rows, free]
-    ]
-    M, q = unit_rows(M, [P.upper[free]; -P.lower[free]; b[rows] .- A[rows, :] * xf])
-    return M, q, [-(1:nf); -(1:nf); rows]
+# Variables written in terms of the free ones: each variable `j` is fixed at `β[j]`
+# (`root[j] == 0`) or is `x_j = α[j] x_r + β[j]` for its root `r = root[j]`, a free variable
+# with `root[r] == r`. `members[r]` are the variables with root `r`. Substituting an
+# equality of two variables joins their roots, as PolytopeSamplerMatlab removes the
+# variables that its presolve fixes and PolyRound removes those of two-variable equalities.
+struct Reduction
+    root::Vector{Int}
+    α::Vector{Float64}
+    β::Vector{Float64}
+    members::Dict{Int, Vector{Int}}
 end
 
-# The `SparseWarmup` of `P` from the rows `M y ≤ q`, `E0 y = deq` in the free variables `y`
-# and an interior point `xc` of them: the analytic center and the Dikin rounding there.
-# `bylaw` are the free variables that the equalities fix.
-function rounded_warmup(P, value, free, M, q, E0, xc, bylaw)
-    n, nf = nvars(P), length(free)
+function Reduction(lower, upper)
+    n = length(lower)
+    root = [lower[j] == upper[j] ? 0 : j for j in 1:n]
+    α = [r == 0 ? 0.0 : 1.0 for r in root]
+    β = [r == 0 ? lower[j] : 0.0 for (j, r) in enumerate(root)]
+    return Reduction(root, α, β, Dict(r => [r] for r in root if r != 0))
+end
+
+# Fix the root `r`, and so its members, at `v`; nothing when it is already fixed
+function fix!(red::Reduction, r, v)
+    haskey(red.members, r) || return red
+    for j in pop!(red.members, r)
+        red.root[j] = 0
+        red.β[j] += red.α[j] * v
+        red.α[j] = 0.0
+    end
+    return red
+end
+
+# Impose `a x_r + c x_s = q` on the roots `r` and `s` as they were when the row was found:
+# both are written through their current roots, and one root is substituted for the other,
+# dividing by the larger coefficient. A relation on one root fixes it; one that no longer
+# involves a free root, or whose coefficients cancel, holds already.
+function relate!(red::Reduction, r, a, s, c, q)
+    # `a x_r = a (α_r x_ρ + β_r)`
+    terms = Dict{Int, Float64}()
+    for (j, coef) in ((r, a), (s, c))
+        q -= coef * red.β[j]
+        red.root[j] == 0 || (terms[red.root[j]] = get(terms, red.root[j], 0.0) + coef * red.α[j])
+    end
+    scale = abs(a) + abs(c)
+    filter!(t -> abs(last(t)) > ROW_TOL * scale, terms)
+    isempty(terms) && return red
+    if length(terms) == 1
+        ρ, coef = only(terms)
+        return fix!(red, ρ, q / coef)
+    end
+    (ρ, cρ), (σ, cσ) = terms
+    # substitute the root with the larger coefficient: x_σ = (q - cρ x_ρ) / cσ
+    abs(cρ) > abs(cσ) && ((ρ, cρ, σ, cσ) = (σ, cσ, ρ, cρ))
+    moved = pop!(red.members, σ)
+    for j in moved
+        red.root[j] = ρ
+        red.β[j] += red.α[j] * q / cσ
+        red.α[j] *= -cρ / cσ
+    end
+    append!(red.members[ρ], moved)
+    return red
+end
+
+# `x = x0 + T y` for the free roots `roots`, one coordinate of `y` each: `T` is `n × nf`
+# with one entry per variable that is not fixed
+function substitution(red::Reduction)
+    roots = sort!(collect(keys(red.members)))
+    col = Dict(r => k for (k, r) in enumerate(roots))
+    J = findall(!=(0), red.root)
+    T = sparse(J, [col[red.root[j]] for j in J], red.α[J], length(red.root), length(roots))
+    return T, copy(red.β), roots
+end
+
+# The bounds of the variables that are not fixed and the inequalities of `P` other than the
+# rows `skip`, in `y` for `x = x0 + T y`, as unit rows of `M y ≤ q`, and the origin of each
+# row: `-j` for a bound of variable `j`, `i` for row `i` of `A`
+function reduced_rows(P::Polytope, A, b, red::Reduction, T, x0, skip)
+    J = findall(!=(0), red.root)
+    rows = setdiff(axes(A, 1), skip)
+    TJ = T[J, :]
+    M = [TJ; -TJ; A[rows, :] * T]
+    q = [P.upper[J] .- x0[J]; x0[J] .- P.lower[J]; b[rows] .- A[rows, :] * x0]
+    M, q = unit_rows(M, q)
+    return M, q, [-J; -J; rows]
+end
+
+# The `SparseWarmup` of `P` from the rows `M y ≤ q`, `E0 y = deq` in `y`, for
+# `x = x0 + T y`, and an interior point `xc` of them: the analytic center and the Dikin
+# rounding there. `bylaw` are the roots that the equalities fix.
+function rounded_warmup(P, red::Reduction, T, x0, roots, M, q, E0, xc, bylaw)
+    n, nf = nvars(P), length(roots)
     blocks = coupled_blocks(M, nf)
-    # Variables in no row are fixed by the equalities, and get 1 on the diagonal of the
+    # Coordinates in no row are fixed by the equalities, and get 1 on the diagonal of the
     # barrier Hessian
     pinned = findall(j -> isempty(nzrange(M, j)), 1:nf)
     xa = analytic_center(M, q, E0, xc, blocks, pinned)
@@ -170,16 +245,15 @@ function rounded_warmup(P, value, free, M, q, E0, xc, bylaw)
     h = τ ./ ν
     E = E0 * R
     F = equality_factor(E)
-    center = replace(value, NaN => 0.0)
-    center[free] = xa
-    # `R` maps the free variables' `y` into all `n` variables, and `Rinv` back
-    S = sparse(free, 1:nf, ones(nf), n, nf)
+    # `T R` maps `y` into all `n` variables, and `Rinv` reads `y` from the roots, which
+    # have `x_r = y_r`
+    S = sparse(1:nf, roots, ones(nf), nf, n)
+    fixed = sort!([findall(==(0), red.root); (j for r in bylaw for j in red.members[r])...])
     return SparseWarmup(
-        P, center, S * R, Rinv * S', G, h, E, minimum(h; init = Inf), sort!([findall(!isnan, value); free[bylaw]]),
+        P, x0 .+ T * xa, T * R, Rinv * S, G, h, E, minimum(h; init = Inf), fixed,
         sparse(G'), sparse(E'), F, G * E', G * G',
     )
 end
-
 const MAX_EQUALITY_ROUNDS = 5
 
 thin_error(atol) = "the polytope has width below atol = $atol in some direction of its equalities' null space; use warmup, which measures widths by linear programs"

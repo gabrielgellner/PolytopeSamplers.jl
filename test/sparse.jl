@@ -93,16 +93,20 @@ end
         @test moments_match(d, [0.5], [sqrt(1 / 12)])
     end
 
-    # Inequalities that hold with equality over the polytope (#118): x₁ + x₂ = 1 as two
+    # Inequalities that hold with equality over the polytope (#118, #239): x₁ + x₂ = 1 as two
     # inequalities, x₃ pinned at 0 by an inequality, and x₃ fixed by an explicit equality,
     # which leaves x₃ in no row of the barrier Hessian
     @testset "implicit equalities ($name, $method, seed $seed)" for (name, P, μ, σ) in (
                 ("segment", Polytope([0.0, 0.0], [1.0, 1.0]; A = [1.0 1.0; -1.0 -1.0], b = [1.0, -1.0]), [0.5, 0.5], fill(sqrt(1 / 12), 2)),
                 ("pinned", Polytope(zeros(3), ones(3); A = [1.0 1.0 0.0; 0.0 0.0 1.0], b = [1.0, 0.0]), [1 / 3, 1 / 3, 0.0], [sqrt(1 / 18), sqrt(1 / 18), 0.0]),
                 ("fixed by an equality", Polytope(zeros(3), ones(3); A = [1.0 1.0 0.0], b = [1.0], C = [0.0 0.0 1.0], d = [0.3]), [1 / 3, 1 / 3, 0.3], [sqrt(1 / 18), sqrt(1 / 18), 0.0]),
+                # x₁ = x₂ = x₃ by a cycle of inequalities, substituted twice (#239)
+                ("chain", Polytope(zeros(3), ones(3); A = [1.0 -1.0 0.0; 0.0 1.0 -1.0; -1.0 0.0 1.0], b = zeros(3)), fill(0.5, 3), fill(sqrt(1 / 12), 3)),
+                # x₁ = 2 x₂ with x₂ ≤ 1/2 from x₁ ≤ 1
+                ("scaled pair", Polytope(zeros(2), ones(2); A = [1.0 -2.0; -1.0 2.0], b = zeros(2)), [0.5, 0.25], [sqrt(1 / 12), sqrt(1 / 48)]),
             ), method in (BilliardWalk(), CRHMC()), seed in 1:2
         w = sparse_warmup(P)
-        @test dimension(w) == count(>(0), σ) - (name == "segment")
+        @test dimension(w) == (name in ("segment", "chain", "scaled pair") ? 1 : 2)
         X = sample(Xoshiro(seed), w, method, MCMCSerial(), 2_000, 4; progress = false)
         Y = reduce(hcat, X)
         @test all(x -> isfeasible(P, x; atol = 1.0e-9), eachcol(Y))
