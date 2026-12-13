@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.11.0] - 2026-12-13
+
+### Breaking Changes
+
+- **volume**: Estimate volumes above 100 dimensions by cooling Gaussians (#181)
+
+  The `cooling` keyword picks `:balls`, `:gaussians` or `:auto` (the default: balls below
+  100 dimensions, Gaussians from 100 up). The result's `radii` field is now `schedule`,
+  the ball radii or the Gaussians' coefficients, and the result gains `cooling` and
+  `ratios`. A 60-species food web (1100 dimensions) takes 28 minutes in 88 phases.
+
 ## [0.10.0] - 2026-12-12
 
 ### Bug Fixes
